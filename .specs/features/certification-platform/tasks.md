@@ -2133,8 +2133,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: admin do seed acessa rotas de admin
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: admin do seed acessa rotas de admin
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -2155,7 +2155,7 @@ T88 → T89
 **Done when**:
 
 - [x] e2e falha se faltar uma operação do YAML
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full

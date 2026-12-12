@@ -5,6 +5,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.llm.claude import LLMUpstreamError
 
@@ -94,14 +96,57 @@ def _field_error(error: Any) -> dict[str, str]:
     return {"field": ".".join(location), "code": FIELD_CODES.get(error["type"], "INVALID")}
 
 
-def install_error_handlers(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def limit_body_size(request: Request, call_next: Any) -> Response:
-        declared = request.headers.get("content-length")
+class BodySizeLimit:
+    """Recusa com 413 o corpo acima de `MAX_BODY_BYTES`, declarado ou recebido (#58).
+
+    O `Content-Length` acima do limite é recusado sem ler o corpo. Sem ele, em partes ou com um
+    valor falso, o corpo é lido e contado aqui: ao passar do limite, a leitura para e a rota nunca
+    roda. Até o limite, o corpo lido é entregue à rota, que o guardaria inteiro de todo modo.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        declared = Headers(scope=scope).get("content-length")
         if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
-            return problem(413, "PAYLOAD_TOO_LARGE", {"maxBytes": MAX_BODY_BYTES})
-        response: Response = await call_next(request)
-        return response
+            await self._too_large(scope, receive, send)
+            return
+
+        body = bytearray()
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message["type"] != "http.request":  # o cliente desconectou
+                return
+            body += message.get("body", b"")
+            if len(body) > MAX_BODY_BYTES:
+                await self._too_large(scope, receive, send)
+                return
+            more_body = message.get("more_body", False)
+
+        delivered = False
+
+        async def replay() -> Message:
+            nonlocal delivered
+            if delivered:
+                return await receive()
+            delivered = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _too_large(scope: Scope, receive: Receive, send: Send) -> None:
+        response = problem(413, "PAYLOAD_TOO_LARGE", {"maxBytes": MAX_BODY_BYTES})
+        await response(scope, receive, send)
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    app.add_middleware(BodySizeLimit)
 
     @app.exception_handler(RequestValidationError)
     async def on_validation_error(_: Request, error: RequestValidationError) -> Response:

@@ -26,8 +26,8 @@ vi.mock('cookie-parser', async (importOriginal) => {
   };
 });
 
-// Operações já implementadas, com o status de sucesso esperado. As demais
-// rotas do YAML ainda não têm controller e não entram aqui.
+// Operações do contrato, com o status de sucesso esperado. T89: o teste falha se o
+// YAML ganhar uma operação que não esteja aqui (ou seja, sem controller coberto).
 const IMPLEMENTED_OPERATIONS: Array<{ method: 'get' | 'post'; path: string; status: string }> = [
   { method: 'get', path: '/v1/health', status: '200' },
   { method: 'post', path: '/v1/auth/signup', status: '201' },
@@ -399,6 +399,13 @@ function registeredOperations(app: INestApplication): string[] {
   return [...new Set(operations)].sort();
 }
 
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
+
+/** `método /caminho` de cada operação de um documento OpenAPI. */
+function operationKeys(paths: Record<string, object | undefined>): string[] {
+  return Object.entries(paths).flatMap(([path, item]) => HTTP_METHODS.filter((method) => method in (item ?? {})).map((method) => `${method} ${path}`));
+}
+
 function uncoveredOperations(app: INestApplication, document: OpenAPIObject, covered: string[]): string[] {
   const coverage = new Set(covered);
   return registeredOperations(app).filter((operation) => {
@@ -574,12 +581,19 @@ describe('T11 contrato OpenAPI', () => {
   });
 
   it('T11 todas as operações implementadas têm cobertura de contrato', () => {
-    const methods = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
-    const operations = Object.entries(generated.paths).flatMap(([path, item]) =>
-      methods.filter((method) => item?.[method as keyof typeof item]).map((method) => `${method} ${path}`),
-    );
     const covered = IMPLEMENTED_OPERATIONS.map(({ method, path }) => `${method} ${path}`);
-    expect(operations.sort()).toEqual(covered.sort());
+    expect(operationKeys(generated.paths).sort()).toEqual(covered.sort());
+  });
+
+  it('T89 toda operação do YAML oficial está implementada e coberta pelo teste', () => {
+    const covered = IMPLEMENTED_OPERATIONS.map(({ method, path }) => `${method} ${path}`);
+    expect(operationKeys(official.paths).sort()).toEqual(covered.sort());
+  });
+
+  it('T89 uma operação nova no YAML, sem controller coberto, é apontada', () => {
+    const covered = new Set(IMPLEMENTED_OPERATIONS.map(({ method, path }) => `${method} ${path}`));
+    const withNew = { ...official.paths, '/v1/futura': { get: {} } };
+    expect(operationKeys(withNew).filter((operation) => !covered.has(operation))).toEqual(['get /v1/futura']);
   });
 
   it('T11 toda rota implementada está documentada e coberta pelo teste de contrato', () => {

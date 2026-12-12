@@ -1,0 +1,110 @@
+name: Deploy demo
+
+# Push na `main` publica o ambiente `demo` na Azure (AD-004, T87): build e push das três imagens no ACR,
+# migrations, conteúdo das trilhas e atualização dos três Container Apps. Só roda com a infra criada por
+# `infra/azure-setup.sh`.
+#
+# Secrets do repositório: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (login por OIDC, sem
+#   senha), DATABASE_URL, DATABASE_URL_UNPOOLED, CONTENT_REPO_TOKEN (fine-grained token, só leitura, só no
+#   repositório privado do conteúdo).
+# Variáveis do repositório: ACR_NAME, API_URL (URL pública da API, vira o proxy /api do web no build),
+#   AZURE_RESOURCE_GROUP (opcional, padrão skillproof-demo).
+# ANTHROPIC_API_KEY e os modelos não passam por aqui: ficam no Key Vault e nas variáveis do app `ai`.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+env:
+  RG: ${{ vars.AZURE_RESOURCE_GROUP || 'skillproof-demo' }}
+  ACR: ${{ vars.ACR_NAME }}
+  TAG: ${{ github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # Fixada por SHA (tag v2): é a action que recebe acesso à Azure.
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build e push das imagens no ACR
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          test -n "$ACR" || { echo "defina a variável ACR_NAME"; exit 1; }
+          test -n "$API_URL" || { echo "defina a variável API_URL (o web grava o proxy /api no build)"; exit 1; }
+          az acr login --name "$ACR"
+          SERVER="$ACR.azurecr.io"
+          docker build -f infra/docker/api.Dockerfile -t "$SERVER/skillproof-api:$TAG" .
+          docker build -f infra/docker/web.Dockerfile --build-arg "API_URL=$API_URL" -t "$SERVER/skillproof-web:$TAG" .
+          docker build -f infra/docker/ai.Dockerfile -t "$SERVER/skillproof-ai:$TAG" .
+          for app in api web ai; do docker push "$SERVER/skillproof-$app:$TAG"; done
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      # A instalação roda os scripts das dependências, então fica sem nenhum segredo no ambiente.
+      - name: Instalar as dependências do backend
+        working-directory: backend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec prisma generate
+
+      - name: Migrations (conexão direta)
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+        run: pnpm exec prisma migrate deploy
+
+      # Os questions.yaml têm o gabarito: nada destes passos vai para log nem para artefato. O clone fica
+      # fora do workspace, o token é mascarado pelo Actions e só existe no passo do clone; os erros do
+      # sync (que podem citar uma questão) não são impressos.
+      - name: Clonar o conteúdo privado (credencial só de leitura)
+        env:
+          GH_TOKEN: ${{ secrets.CONTENT_REPO_TOKEN }}
+        run: |
+          gh repo clone ProgramadoresSemPatria/repo-privado-matheus "$RUNNER_TEMP/conteudo-privado" -- --depth 1 --quiet
+          for track in ai-engineer full-stack data-engineer; do
+            cp "$RUNNER_TEMP/conteudo-privado/$track/questions.yaml" "content/$track/questions.yaml"
+          done
+
+      - name: content:sync
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+        run: pnpm content:sync 2>"$RUNNER_TEMP/sync.err" || { echo "content:sync falhou (a saída de erro foi omitida de propósito)"; exit 1; }
+
+      - name: Apagar o conteúdo privado do runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/conteudo-privado" "$RUNNER_TEMP/sync.err" content/*/questions.yaml
+
+      - name: Atualizar os três Container Apps
+        run: |
+          SERVER="$ACR.azurecr.io"
+          # ai primeiro: a api chama o ai; o web fica por último, depois da api no ar.
+          for spec in "ai 8000" "api 3001" "web 3000"; do
+            set -- $spec
+            az containerapp ingress update --name "skillproof-$1" --resource-group "$RG" --target-port "$2" --output none
+            az containerapp update --name "skillproof-$1" --resource-group "$RG" --image "$SERVER/skillproof-$1:$TAG" --output none
+          done

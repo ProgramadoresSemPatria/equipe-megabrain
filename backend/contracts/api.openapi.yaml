@@ -7,8 +7,8 @@ info:
     Fonte da verdade do contrato entre o front e a API (AD-008). Mudanças começam
     por este arquivo; o CI compara o OpenAPI gerado pelo Nest com ele (T11, T89).
 
-    Regras de negócio: `.specs/features/certification-platform/spec.md` (IDs como `CHAL-10`).
-    Arquitetura e dados: `.specs/features/certification-platform/design.md`.
+    Regras de negócio: `docs/specs/features/certification-platform/spec.md` (IDs como `CHAL-10`).
+    Arquitetura e dados: `docs/specs/features/certification-platform/design.md`.
 
     ## Convenções
 

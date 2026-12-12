@@ -1,7 +1,7 @@
 # Certification Platform Context
 
 **Gathered:** 2026-12-07 (grilling round 1)
-**Spec:** `.specs/features/certification-platform/spec.md` (not written yet)
+**Spec:** `docs/specs/features/certification-platform/spec.md` (not written yet)
 **Status:** Gathering decisions - grilling in progress
 
 ---
@@ -177,7 +177,7 @@ Fatos levantados nos docs do Neon (2026-12-08): regiões Azure descontinuadas pa
 
 - **INT-05 e INT-06 adicionados à spec.** Bloquear copiar, selecionar e o menu de contexto na teoria e na defesa, com cada tentativa de copiar registrada como sinal; sinal quando a resposta da teoria é confirmada até 10 s depois de voltar à aba. Nenhum altera nota (INT-03). - user: "Q1 sim, Q2 sim, pode seguir para as tasks"
 - **Contrato primeiro.** `backend/contracts/api.openapi.yaml` e `ai/contracts/ai.openapi.yaml` escritos no dia 1, revisados pelos três devs, são a fonte da verdade dos contratos; o front usa o cliente gerado e um mock (Prism); o CI compara o OpenAPI gerado pelo código com esses arquivos. Substitui a direção de D3-Q5 (AD-006). - user: "Q1 sim, Q2 sim, pode seguir para as tasks"
-- **`/docs` de um integrante do time:** PRD, contratos e arquitetura. A `.specs/` continua a fonte da verdade das regras e do design; os contratos do `/docs` são os próprios arquivos OpenAPI.
+- **`/docs` de um integrante do time:** PRD, contratos e arquitetura. A `docs/specs/` continua a fonte da verdade das regras e do design; os contratos do `/docs` são os próprios arquivos OpenAPI.
 - **Design aprovado.** - user: "Q1 sim, Q2 sim, pode seguir para as tasks"
 
 ### Contratos (2026-12-08)

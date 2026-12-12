@@ -1,10 +1,10 @@
 # Skillproof - PRD
 
-> Resumo de produto. As regras exatas vivem na `.specs/`, que é a fonte da verdade:
-> [`spec.md`](../.specs/features/certification-platform/spec.md) (requisitos com IDs),
-> [`design.md`](../.specs/features/certification-platform/design.md) (arquitetura e dados),
-> [`context.md`](../.specs/features/certification-platform/context.md) (decisões e quem decidiu) e
-> [`STATE.md`](../.specs/STATE.md) (decisões de arquitetura).
+> Resumo de produto. As regras exatas vivem na `docs/specs/`, que é a fonte da verdade:
+> [`spec.md`](specs/features/certification-platform/spec.md) (requisitos com IDs),
+> [`design.md`](specs/features/certification-platform/design.md) (arquitetura e dados),
+> [`context.md`](specs/features/certification-platform/context.md) (decisões e quem decidiu) e
+> [`STATE.md`](specs/STATE.md) (decisões de arquitetura).
 > Este documento aponta para os IDs (ex.: `CHAL-10`) em vez de repetir o texto deles.
 > Se algo aqui divergir da spec, vale a spec.
 

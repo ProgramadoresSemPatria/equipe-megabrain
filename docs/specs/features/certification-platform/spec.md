@@ -569,8 +569,8 @@ Não há capture vinculante: o layout fica a cargo do design, que segue a direç
 
 ## Sources
 
-- `.specs/features/certification-platform/context.md` - todas as decisões das rodadas 1 a 5, com as palavras do usuário.
-- `.specs/STATE.md` - AD-001 (monorepo Next + Nest + Python), AD-002 (repo na conta do candidato), AD-003 (autoridade da nota via API do GitHub).
+- `docs/specs/features/certification-platform/context.md` - todas as decisões das rodadas 1 a 5, com as palavras do usuário.
+- `docs/specs/STATE.md` - AD-001 (monorepo Next + Nest + Python), AD-002 (repo na conta do candidato), AD-003 (autoridade da nota via API do GitHub).
 - PDF "Hackaton Borderless" - inspiração (o usuário disse: "Não trate tudo proposto no arquivo como fonte de verdade definitiva"). Dele vêm a rubrica da defesa e a separação Context Analyzer / Interviewer / Evaluation.
 
 ---

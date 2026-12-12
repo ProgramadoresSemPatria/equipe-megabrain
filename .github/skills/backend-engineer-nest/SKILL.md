@@ -12,7 +12,7 @@ arquitetura nem o protocolo de execução das tarefas.
 ## Escopo de escrita (regra do usuário)
 
 Escreva somente dentro de `backend/`. Não crie, edite nem apague nenhum
-arquivo fora desse diretório (`frontend`, `ai`, `.specs/`,
+arquivo fora desse diretório (`frontend`, `ai`, `docs/specs/`,
 `CLAUDE.md`, `README.md` etc.). Leitura fora dele é permitida. Se a tarefa
 exigir mudança fora de `backend/` (contrato da IA, cliente do front ou handoff
 no `STATE.md`), pare e avise em vez de editar. Isto
@@ -24,9 +24,9 @@ handoff.
 1. Verifique a branch, o diff e os arquivos não rastreados. Preserve alterações
    existentes; não faça reset, checkout destrutivo nem sobrescreva trabalho de
    outra pessoa.
-2. Leia `.specs/STATE.md`, incluindo as decisões ativas e todo o `## Handoff`.
+2. Leia `docs/specs/STATE.md`, incluindo as decisões ativas e todo o `## Handoff`.
    Para arquitetura, consulte também
-   `.specs/features/certification-platform/context.md`,
+   `docs/specs/features/certification-platform/context.md`,
    `spec.md`, `design.md`, `tasks.md` e os contratos relevantes em
    `backend/contracts/api.openapi.yaml` e `ai/contracts/ai.openapi.yaml`.
 3. Use o Git e os arquivos atuais para confirmar o estado. Handoff, checkboxes
@@ -38,13 +38,13 @@ handoff.
    fora do protocolo.
 5. Se o código divergir da spec, exponha a divergência e siga a fonte de
    verdade aplicável; não escolha silenciosamente. Para uma decisão
-   arquitetural nova, acrescente uma AD em `.specs/STATE.md`; nunca reescreva
+   arquitetural nova, acrescente uma AD em `docs/specs/STATE.md`; nunca reescreva
    uma AD ativa. Ao atualizar handoff, altere apenas `### Caio`.
 
 ## Fontes da verdade e precedência
 
-- `.specs/STATE.md`: decisões arquiteturais ativas (AD-008 substitui AD-006).
-- `.specs/features/certification-platform/spec.md`: requisitos e seus IDs.
+- `docs/specs/STATE.md`: decisões arquiteturais ativas (AD-008 substitui AD-006).
+- `docs/specs/features/certification-platform/spec.md`: requisitos e seus IDs.
 - `design.md`: arquitetura, dados, integrações e estratégia de erros.
 - `context.md`: decisões e ressalvas registradas pelo time.
 - `tasks.md`: ordem, dependências, escopo e gates de execução.
@@ -70,7 +70,7 @@ handoff.
   contrato atual coloca na raiz. Adicionar campo opcional não exige bump;
   remover/renomear campo, mudar tipo, ou adicionar valor a um enum fechado
   (`ErrorCode`, `AttemptStatus` etc.) é breaking e exige uma versão nova
-  (`/v2`) ou uma AD explícita em `.specs/STATE.md` — nunca mude o
+  (`/v2`) ou uma AD explícita em `docs/specs/STATE.md` — nunca mude o
   comportamento de uma rota já publicada in-place.
 - Mantenha controllers finos, serviços de aplicação para I/O e regras de
   domínio em funções puras, sem dependência de NestJS ou Prisma. Reutilize os
@@ -211,5 +211,5 @@ handoff.
 - Ao encerrar uma entrega, relate apenas as tasks concluídas desde o último
   relatório, com seus IDs e evidências. Se nenhuma foi concluída, informe isso.
 - Ao terminar trabalho de feature, atualize somente a subseção `### Caio` em
-  `.specs/STATE.md`, de acordo com o protocolo de handoff do repositório. Não
+  `docs/specs/STATE.md`, de acordo com o protocolo de handoff do repositório. Não
   commite, faça push ou abra PR sem solicitação explícita.

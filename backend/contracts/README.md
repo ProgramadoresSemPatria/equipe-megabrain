@@ -1,6 +1,6 @@
 # Contratos
 
-Fonte da verdade dos contratos HTTP entre os apps (AD-008, `.specs/STATE.md`).
+Fonte da verdade dos contratos HTTP entre os apps (AD-008, `docs/specs/STATE.md`).
 
 | Arquivo | Quem chama → quem responde | Gera | Teste de contrato |
 | --- | --- | --- | --- |

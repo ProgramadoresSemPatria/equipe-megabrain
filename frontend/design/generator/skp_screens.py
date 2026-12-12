@@ -1,4 +1,4 @@
-"""All Skillproof screens (content from .specs + previous design), built on skp_ui."""
+"""All Skillproof screens (content from docs/specs + previous design), built on skp_ui."""
 from skp_ui import *
 
 # ---------- attempt presets for the sidebar ----------

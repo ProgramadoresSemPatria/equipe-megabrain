@@ -383,9 +383,9 @@ As regras completas estão no [CLAUDE.md](CLAUDE.md).
 
 ## Documentação
 
-- [Resumo do produto](docs/prd.md) e [requisitos da certificação](.specs/features/certification-platform/spec.md)
-- [Desenho da solução](.specs/features/certification-platform/design.md) e [plano de tarefas](.specs/features/certification-platform/tasks.md)
-- [Decisões de arquitetura e handoff](.specs/STATE.md)
+- [Resumo do produto](docs/prd.md) e [requisitos da certificação](docs/specs/features/certification-platform/spec.md)
+- [Desenho da solução](docs/specs/features/certification-platform/design.md) e [plano de tarefas](docs/specs/features/certification-platform/tasks.md)
+- [Decisões de arquitetura e handoff](docs/specs/STATE.md)
 - [Guia dos contratos, exemplos e mock](backend/contracts/README.md)
 - [Templates dos repositórios dos candidatos](templates/README.md)
 - [Telas de referência](frontend/design/exports/)

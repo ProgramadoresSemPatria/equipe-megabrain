@@ -13,8 +13,8 @@ o usuário pedir essas ações explicitamente.
 
 1. Identifique a branch, o commit e as alterações locais; não sobrescreva
    trabalho existente. Em um PR, registre os SHAs da base e do head.
-2. Leia as decisões ativas em `.specs/STATE.md`, os requisitos aplicáveis em
-   `.specs/features/certification-platform/` e, quando relevante, os contratos
+2. Leia as decisões ativas em `docs/specs/STATE.md`, os requisitos aplicáveis em
+   `docs/specs/features/certification-platform/` e, quando relevante, os contratos
    `backend/contracts/api.openapi.yaml` e `ai/contracts/ai.openapi.yaml`.
    Compare a documentação com o código atual e relate divergências.
 3. Defina quais serviços e fluxos serão examinados, os dados protegidos, quem

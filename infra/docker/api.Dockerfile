@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # API (NestJS). Contexto de build: a raiz do repositório, porque `pnpm build` gera os tipos do
 # cliente da IA a partir de ai/contracts. Migrations e `content:sync` rodam no deploy, fora da imagem.
 #   docker build -f infra/docker/api.Dockerfile -t skillproof-api .
@@ -5,13 +6,15 @@ FROM node:22-bookworm-slim AS build
 # Sem openssl o `prisma generate` escolhe o engine errado (openssl-1.1.x) e a API não acha o Query Engine.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 RUN npm install -g pnpm@12
+# O store do pnpm fica num cache mount: mudar o lockfile baixa só o que é novo.
+ENV npm_config_store_dir=/pnpm/store
 WORKDIR /repo
 COPY ai/contracts ai/contracts
 COPY backend/contracts backend/contracts
 WORKDIR /repo/backend
 COPY backend/package.json backend/pnpm-lock.yaml backend/pnpm-workspace.yaml ./
 COPY backend/prisma prisma
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile
 COPY backend/tsconfig.json backend/tsconfig.build.json ./
 COPY backend/src src
 RUN pnpm exec prisma generate && pnpm build

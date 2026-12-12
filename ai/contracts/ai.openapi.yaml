@@ -382,7 +382,12 @@ components:
           type: array
           description: |
             Arquivos permitidos nas 3 etapas (`challenge.yaml`). Acima de 60 mil tokens, os arquivos
-            fora desta lista são os primeiros a sair da revisão.
+            fora desta lista são os primeiros a sair da revisão. Cada entrada é lida como o
+            `backend` lê o `allowedFiles`: terminada em `/`, é uma pasta (prefixo); senão, é um
+            glob do `posix.matchesGlob` do Node, como `tests/test_mine_*.py` (`*` e `?` não
+            atravessam `/`, `**` atravessa pastas, e um curinga no começo do nome não casa nome
+            que começa com ponto). Os casos de referência, conferidos pelos dois serviços, ficam
+            em `allowed-paths.cases.json`.
           items: { type: string }
         testResults:
           type: array

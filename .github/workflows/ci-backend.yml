@@ -6,6 +6,7 @@ on:
     paths: &paths
       - "backend/**"
       - "ai/contracts/ai.openapi.yaml"
+      - "ai/contracts/allowed-paths.cases.json"
       - "package.json"
       - ".github/workflows/ci-backend.yml"
   push:

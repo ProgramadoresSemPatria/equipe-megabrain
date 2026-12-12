@@ -9,6 +9,7 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.llm.claude import LLMUpstreamError
+from app.llm.client import LLMUsage
 
 PROBLEM_JSON = "application/problem+json"
 MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -35,6 +36,7 @@ PROBLEM_SCHEMA: dict[str, Any] = {
             ],
         },
         "details": {"type": "object", "additionalProperties": True},
+        "usage": {"$ref": "#/components/schemas/Usage"},
     },
 }
 
@@ -70,7 +72,12 @@ class ApiError(Exception):
         self.details = details
 
 
-def problem(status: int, code: str, details: dict[str, Any] | None = None) -> Response:
+def problem(
+    status: int,
+    code: str,
+    details: dict[str, Any] | None = None,
+    usage: LLMUsage | None = None,
+) -> Response:
     body: dict[str, Any] = {
         "type": "about:blank",
         "title": TITLES[code],
@@ -79,6 +86,15 @@ def problem(status: int, code: str, details: dict[str, Any] | None = None) -> Re
     }
     if details is not None:
         body["details"] = details
+    if usage is not None:  # consumo de uma resposta paga do Claude (#98)
+        body["usage"] = {
+            "inputTokens": usage.input_tokens,
+            "outputTokens": usage.output_tokens,
+            "cacheReadTokens": usage.cache_read_tokens,
+            "cacheWriteTokens": usage.cache_write_tokens,
+            "costUsdMicros": usage.cost_usd_micros,
+            "model": usage.model,
+        }
     return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON)
 
 
@@ -159,7 +175,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(LLMUpstreamError)
     async def on_llm_error(_: Request, error: LLMUpstreamError) -> Response:
-        return problem(error.status_code, error.code, error.details)
+        return problem(error.status_code, error.code, error.details, error.usage)
 
     @app.exception_handler(Exception)
     async def on_unexpected_error(_: Request, __: Exception) -> Response:

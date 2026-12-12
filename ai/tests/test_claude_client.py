@@ -10,7 +10,7 @@ from anthropic.types import Message, TextBlock, Usage
 from pydantic import BaseModel, Field
 
 from app.llm.claude import ClaudeLLM, LLMUpstreamError
-from app.llm.client import LLMRequest
+from app.llm.client import LLMRequest, LLMUsage
 
 
 class Verdict(BaseModel):
@@ -214,6 +214,66 @@ async def test_resposta_fora_do_schema_leva_o_codigo_llm_invalid_output() -> Non
         await ClaudeLLM(sdk).complete(request(), Verdict)  # type: ignore[arg-type]
 
     assert error.value.code == "LLM_INVALID_OUTPUT"
+
+
+# --- consumo conhecido nos erros (#98): a resposta paga leva o `usage` para o backend
+
+
+KNOWN_USAGE = LLMUsage(
+    input_tokens=1000,
+    output_tokens=500,
+    cache_read_tokens=2000,
+    cache_write_tokens=4000,
+    cost_usd_micros=870,
+    model="claude-haiku-5-5",
+)
+
+
+@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens", "pause_turn"])
+async def test_erro_de_stop_reason_leva_o_consumo_informado_pelo_provedor(stop_reason: str) -> None:
+    sdk = FakeAnthropic(
+        message(
+            text="",
+            stop_reason=stop_reason,
+            input_tokens=1000,
+            output_tokens=500,
+            cache_read=2000,
+            cache_write=4000,
+        )
+    )
+
+    with pytest.raises(LLMUpstreamError) as error:
+        await ClaudeLLM(sdk).complete(request(), Verdict)  # type: ignore[arg-type]
+
+    assert error.value.usage == KNOWN_USAGE
+
+
+async def test_resposta_fora_do_schema_leva_o_consumo_informado_pelo_provedor() -> None:
+    sdk = FakeAnthropic(
+        message(
+            text='{"score": 99, "summary": "ok"}',
+            input_tokens=1000,
+            output_tokens=500,
+            cache_read=2000,
+            cache_write=4000,
+        )
+    )
+
+    with pytest.raises(LLMUpstreamError) as error:
+        await ClaudeLLM(sdk).complete(request(), Verdict)  # type: ignore[arg-type]
+
+    assert error.value.code == "LLM_INVALID_OUTPUT"
+    assert error.value.usage == KNOWN_USAGE
+
+
+async def test_api_fora_do_ar_nao_tem_consumo_conhecido() -> None:
+    response = httpx2.Response(529, request=httpx2.Request("POST", "https://api.anthropic.com"))
+    sdk = FakeAnthropic(message(), error=APIStatusError("overloaded", response=response, body=None))
+
+    with pytest.raises(LLMUpstreamError) as error:
+        await ClaudeLLM(sdk).complete(request(), Verdict)  # type: ignore[arg-type]
+
+    assert error.value.usage is None
 
 
 async def test_api_da_anthropic_fora_do_ar_vira_502_llm_unavailable_com_o_status() -> None:

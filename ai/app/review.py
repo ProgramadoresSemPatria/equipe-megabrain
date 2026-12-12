@@ -17,7 +17,7 @@ from pydantic import Field
 from app.allowed_paths import is_allowed
 from app.dependencies import get_llm, review_model
 from app.errors import ERROR_RESPONSES, ApiError
-from app.llm.claude import LLMUpstreamError
+from app.llm.claude import LLMUpstreamError, known_usage
 from app.llm.client import LLMClient, LLMRequest
 from app.schemas import CamelModel, LineRange, Locale, SourceFile, Track, Usage
 
@@ -347,7 +347,8 @@ async def review_code(llm: LLMClient, request: ReviewRequest, *, model: str) -> 
         cost_usd_micros=result.usage.cost_usd_micros,
         model=result.usage.model,
     )
-    return _build_response(result.output, files, omitted, usage, model)
+    with known_usage(result.usage):
+        return _build_response(result.output, files, omitted, usage, model)
 
 
 # ------------------------------------------------------------------------- rota

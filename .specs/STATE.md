@@ -74,6 +74,14 @@
 - **Date**: 2026-12-11
 - **Status**: active
 
+### AD-010
+- **Decision**: `POST /v1/auth/signup` só cria a conta: responde `201` sem corpo e sem `Set-Cookie`, e não emite refresh token. Quem abre a sessão é o `POST /v1/auth/login`. O web, depois de criar a conta, leva o usuário ao `/login` com um aviso de sucesso. O cadastro mostra as próprias mensagens de erro: e-mail já cadastrado vira "E-mail já cadastrado. Entre com a sua senha."; "E-mail ou senha inválidos" fica só no login.
+- **Reason**: Cadastro e login são ações distintas, e o usuário pediu que o signup seja só signup. Isso também elimina a mensagem do login aparecendo no cadastro.
+- **Trade-off**: Um passo a mais para o candidato (criar a conta e entrar). A mensagem de e-mail já cadastrado revela que o e-mail tem conta. Mudança de contrato (AD-008): `backend/contracts/api.openapi.yaml`, o cliente gerado do web, `signup.controller.ts` e `signup.service.ts`; os e2e que usavam o signup para obter sessão passam a fazer signup e login (`signupSession` em `backend/test/support/helpers.ts`). O Caio (api) precisa ser avisado, por ser área dele.
+- **Scope**: `backend/src/auth/`, o contrato da API, `frontend/src/features/signup/` e AUTH-01/AUTH-02 do `spec.md`.
+- **Date**: 2026-12-12
+- **Status**: active
+
 ## Handoff
 
 ### Vandilson

@@ -715,7 +715,7 @@ T88 → T89
 
 #### T23: Cadastro
 
-**What**: `POST /v1/auth/signup` com argon2id e códigos de erro.
+**What**: `POST /v1/auth/signup` com argon2id e códigos de erro. Responde `201` sem corpo e sem cookies: não abre sessão, quem entra é o `POST /v1/auth/login` (AD-010).
 **Where**: `backend/src/auth/signup.controller.ts`
 **Depends on**: T22
 **Reuses**: T5
@@ -1766,7 +1766,7 @@ T88 → T89
 
 #### T72: Tela de cadastro
 
-**What**: Formulário com as mensagens de e-mail duplicado ("E-mail ou senha inválidos", sem revelar a conta) e senha curta, e o painel "Antes de começar". O cabeçalho público fica em `frontend/src/components/public-header.tsx` e o formulário em `frontend/src/features/signup/signup-form.tsx`.
+**What**: Formulário com as mensagens de e-mail duplicado ("E-mail já cadastrado. Entre com a sua senha.") e senha curta, que leva ao `/login` com um aviso de sucesso depois de criar a conta (AD-010), e o painel "Antes de começar". O cabeçalho público fica em `frontend/src/components/public-header.tsx` e o formulário em `frontend/src/features/signup/signup-form.tsx`.
 **Where**: `frontend/src/app/signup/page.tsx`
 **Depends on**: T71
 **Reuses**: tela 02 do design
@@ -2166,11 +2166,11 @@ T88 → T89
 
 ## Checks
 
-**C1** - WHEN um visitante envia nome, e-mail válido e senha com 8 ou mais caracteres THEN o sistema SHALL criar a conta e autenticar o usuário (AUTH-01, AC 1)
+**C1** - WHEN um visitante envia nome, e-mail válido e senha com 8 ou mais caracteres THEN o sistema SHALL criar a conta sem abrir sessão, e o frontend SHALL levar o usuário ao login para entrar com a senha (AUTH-01, AC 1)
 Proof: run api-e2e | ✓ AUTH-01
 Proof: run web | ✓ AUTH-01
 
-**C2** - IF o e-mail já está cadastrado THEN o sistema SHALL recusar o cadastro com a mensagem "E-mail já cadastrado" e a tela de cadastro SHALL mostrar apenas "E-mail ou senha inválidos", sem revelar quais e-mails têm conta (AUTH-02, AC 2)
+**C2** - IF o e-mail já está cadastrado THEN o sistema SHALL recusar o cadastro com a mensagem "E-mail já cadastrado. Entre com a sua senha." (AUTH-02, AC 2)
 Proof: run api-e2e | ✓ AUTH-02
 Proof: run web | ✓ AUTH-02
 

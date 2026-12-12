@@ -157,7 +157,9 @@ paths:
         20%, identificar problemas 15%, propor melhorias 15%. O `backend` recebe os pesos no
         `maxScore` de cada critério da resposta. Cada critério tem
         justificativa com trechos das respostas (DEF-09). Respostas vazias (tempo esgotado,
-        DEF-06) contam como sem conteúdo.
+        DEF-06) contam como sem conteúdo. Se todas as respostas estiverem vazias ou só com
+        espaços, os 5 critérios e o `score` saem 0, sem trechos e com uma justificativa fixa no
+        idioma do pedido, qualquer que seja a nota do modelo.
       requestBody:
         required: true
         content:

@@ -106,6 +106,57 @@ async def test_def_08_nota_acima_do_peso_e_limitada_e_o_total_e_somado_no_codigo
     assert response.score == 61
 
 
+def _max_scores_without_quotes() -> dict[str, Any]:
+    """Saída do modelo com nota máxima e sem trechos, como numa defesa sem respostas (#77)."""
+    output = with_scores(list(WEIGHTS.values()))
+    for criterion in output["criteria"].values():
+        criterion["quotes"] = []
+    return output
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t \r\n"])
+async def test_def_08_sem_nenhuma_resposta_todos_os_criterios_e_o_total_sao_zero(
+    blank: str,
+) -> None:
+    llm = fake(_max_scores_without_quotes())
+    request = evaluate_request(turns=with_answers(blank, blank))
+
+    response = await evaluate_defense(llm, request, model=MODEL)
+
+    assert len(llm.calls) == 1
+    assert [c.score for c in response.criteria] == [0, 0, 0, 0, 0]
+    assert response.score == 0
+    assert {c.id: c.max_score for c in response.criteria} == WEIGHTS
+
+
+@pytest.mark.parametrize(
+    ("locale", "justification"),
+    [("pt", "Sem respostas: nota zero."), ("en", "No answers: score zero.")],
+)
+async def test_def_08_sem_nenhuma_resposta_a_justificativa_e_fixa_no_idioma(
+    locale: str, justification: str
+) -> None:
+    request = evaluate_request(locale=locale, turns=with_answers("", " "))
+
+    response = await evaluate_defense(fake(_max_scores_without_quotes()), request, model=MODEL)
+
+    assert all(c.justification == justification for c in response.criteria)
+    assert all(c.quotes == [] for c in response.criteria)
+
+
+async def test_def_08_com_uma_resposta_com_conteudo_a_nota_do_modelo_e_mantida() -> None:
+    answer = REQUEST_EXAMPLE["turns"][1]["answer"]
+    output = _with_real_quotes(answer)
+    for criterion, weight in zip(output["criteria"].values(), WEIGHTS.values(), strict=True):
+        criterion["score"] = weight
+    request = evaluate_request(turns=with_answers("", answer))
+
+    response = await evaluate_defense(fake(output), request, model=MODEL)
+
+    assert [c.score for c in response.criteria] == list(WEIGHTS.values())
+    assert response.score == 100
+
+
 async def test_def_08_o_schema_pedido_ao_claude_exige_os_5_criterios_uma_vez_cada() -> None:
     llm = fake()
 

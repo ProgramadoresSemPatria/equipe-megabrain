@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends
 from pydantic import Field
 
+from app.allowed_paths import is_allowed
 from app.dependencies import get_llm, review_model
 from app.errors import ERROR_RESPONSES, ApiError
 from app.llm.claude import LLMUpstreamError
@@ -230,8 +231,9 @@ async def _fit_files(
         )
     )
     tokens = {file.path: count for file, count in zip(files, counts, strict=True)}
-    allowed = set(request.allowed_paths)
-    cut_order = sorted(files, key=lambda file: (file.path in allowed, -tokens[file.path]))
+    # `allowedPaths` traz globs, como `tests/test_mine_*.py`: lidos como no `backend` (#91).
+    allowed = {file.path: is_allowed(file.path, request.allowed_paths) for file in files}
+    cut_order = sorted(files, key=lambda file: (allowed[file.path], -tokens[file.path]))
 
     kept = list(files)
     omitted: list[str] = []

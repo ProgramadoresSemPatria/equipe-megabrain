@@ -1,0 +1,215 @@
+{
+  "description": "Casos de referência de allowedPaths/allowedFiles (#91): cada entrada é um glob como o posix.matchesGlob do Node, ou uma pasta quando termina em /. matches veio do Node. Lidos por ai/tests/test_allowed_paths.py e backend/src/challenge/domain/submission.spec.ts.",
+  "cases": [
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "tests/test_mine_busca.py",
+      "matches": true
+    },
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "tests/test_mine_.py",
+      "matches": true
+    },
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "tests/sub/test_mine_a.py",
+      "matches": false
+    },
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "tests/test_mine_dir/outro.py",
+      "matches": false
+    },
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "tests/test_step2_citations.py",
+      "matches": false
+    },
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "x/tests/test_mine_a.py",
+      "matches": false
+    },
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "tests/test_mine_a.pyc",
+      "matches": false
+    },
+    {
+      "allowed": "tests/test_mine_*.py",
+      "path": "tests/test_mine_.hidden.py",
+      "matches": true
+    },
+    {
+      "allowed": "tests/mine.*.test.ts",
+      "path": "tests/mine.reservas.test.ts",
+      "matches": true
+    },
+    {
+      "allowed": "tests/mine.*.test.ts",
+      "path": "tests/mine.a.b.test.ts",
+      "matches": true
+    },
+    {
+      "allowed": "tests/mine.*.test.ts",
+      "path": "tests/mineXaXtest.ts",
+      "matches": false
+    },
+    {
+      "allowed": "tests/mine.*.test.ts",
+      "path": "tests/mine..test.ts",
+      "matches": true
+    },
+    {
+      "allowed": "tests/*",
+      "path": "tests/a.py",
+      "matches": true
+    },
+    {
+      "allowed": "tests/*",
+      "path": "tests/.hidden",
+      "matches": false
+    },
+    {
+      "allowed": "src/*",
+      "path": "src/",
+      "matches": false
+    },
+    {
+      "allowed": "src/**/*.py",
+      "path": "src/a.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/**/*.py",
+      "path": "src/x/y/a.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/**/*.py",
+      "path": "src/.x/a.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/**",
+      "path": "src/a/b.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/?.py",
+      "path": "src/a.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/?.py",
+      "path": "src/ab.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/?.py",
+      "path": "src/.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/[ab].py",
+      "path": "src/a.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/[ab].py",
+      "path": "src/c.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/[!a].py",
+      "path": "src/b.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/[!a].py",
+      "path": "src/a.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/{a,b}.py",
+      "path": "src/b.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/{a,b}.py",
+      "path": "src/c.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/{a,b*}.py",
+      "path": "src/bx.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/a.py",
+      "path": "src/a.py",
+      "matches": true
+    },
+    {
+      "allowed": "src/a.py",
+      "path": "src/A.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/a.py",
+      "path": "./src/a.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/a.py",
+      "path": "src/a.py.bak",
+      "matches": false
+    },
+    {
+      "allowed": "src/a+b(1).py",
+      "path": "src/a+b(1).py",
+      "matches": true
+    },
+    {
+      "allowed": "src/a.py",
+      "path": "srcXa.py",
+      "matches": false
+    },
+    {
+      "allowed": "*.py",
+      "path": "a.py",
+      "matches": true
+    },
+    {
+      "allowed": "*.py",
+      "path": "src/a.py",
+      "matches": false
+    },
+    {
+      "allowed": "TESTS/*",
+      "path": "tests/a.py",
+      "matches": false
+    },
+    {
+      "allowed": "src/util/",
+      "path": "src/util/a.ts",
+      "matches": true
+    },
+    {
+      "allowed": "src/util/",
+      "path": "src/util/x/y.ts",
+      "matches": true
+    },
+    {
+      "allowed": "src/util/",
+      "path": "src/utilities/x.ts",
+      "matches": false
+    },
+    {
+      "allowed": "src/util/",
+      "path": "src/util",
+      "matches": false
+    }
+  ]
+}

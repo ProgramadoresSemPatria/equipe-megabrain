@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { timing } from '../../config/domain/timing';
 import {
@@ -6,6 +8,13 @@ import {
   type SubmissionInput,
   type WorkflowRun,
 } from './submission';
+
+const referenceCases: { allowed: string; path: string; matches: boolean }[] = JSON.parse(
+  readFileSync(
+    join(__dirname, '../../../../ai/contracts/allowed-paths.cases.json'),
+    'utf-8',
+  ),
+).cases;
 
 const SHA = 'a'.repeat(40);
 const deadline = new Date('2026-06-01T13:00:00Z');
@@ -82,6 +91,12 @@ describe('judgeSubmission', () => {
     const forbiddenFiles = ['tests/test_step2_citations.py', 'tests/test_mine_dir/outro.py'];
     expect(judge({ allowedFiles, changedFiles: [...changedFiles, ...forbiddenFiles] }))
       .toEqual({ status: 'REJECTED_FILES', forbiddenFiles });
+  });
+
+  // Os mesmos casos que o `ai` confere no corte por tokens (#91); o `matches` veio do Node.
+  it.each(referenceCases)('CHAL-10 caso de referência: $allowed ~ $path → $matches', (c) => {
+    const status = judge({ allowedFiles: [c.allowed], changedFiles: [c.path] }).status;
+    expect(status).toBe(c.matches ? 'ACCEPTED' : 'REJECTED_FILES');
   });
 
   it('CHAL-13 recusa se algum teste falhou e lista os nomes', () => {

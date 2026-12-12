@@ -336,6 +336,16 @@ async def test_acima_do_limite_saem_primeiro_os_arquivos_fora_de_allowed_paths()
     assert all(p in kept for p in ("src/ok.py", "vendor/pequeno.py", "src/outro.py"))
 
 
+async def test_teste_do_candidato_permitido_por_padrao_fica_e_o_nao_relacionado_sai() -> None:
+    # Só cabe um dos dois: o permitido por `tests/test_mine_*.py` fica, mesmo sendo o maior (#91).
+    files = [sized("tests/test_mine_busca.py", 40_000), sized("vendor/lib.py", 30_000)]
+
+    omitted, llm = await omitted_for(files, ["src/retriever.py", "tests/test_mine_*.py"])
+
+    assert omitted == ["vendor/lib.py"]
+    assert "tests/test_mine_busca.py" in llm.calls[0].request.context
+
+
 async def test_dentro_do_mesmo_grupo_saem_os_maiores_primeiro() -> None:
     files = [sized("a.py", 40_000), sized("b.py", 30_000), sized("c.py", 10_000)]
 

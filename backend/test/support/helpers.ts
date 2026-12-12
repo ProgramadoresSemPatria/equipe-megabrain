@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
+import { getStorageToken } from '@nestjs/throttler';
 import nock from 'nock';
+import request from 'supertest';
 import { vi } from 'vitest';
 import { CHALLENGE_CODE_SOURCE, type ChallengeCodeSource, type RepoRef } from '../../src/review/challenge-code-source';
 
@@ -201,4 +203,22 @@ export function storedEvaluation(scores: [number, number, number, number, number
     criteria: r.criteria.map((c) => ({ ...c, label: { pt: `Critério ${c.id}`, en: `Criterion ${c.id}` } })),
     turnAssessments: r.turnAssessments,
   };
+}
+
+/**
+ * Cria a conta e entra: o signup não abre sessão (AUTH-01), então os specs de fluxo fazem signup + login.
+ * Devolve a resposta do login (cookies de sessão e `Me`), o mesmo que o signup devolvia antes.
+ * Zera o contador do rate limit por IP (ISSUE-70) antes do login, para o login de preparação do teste
+ * não somar com os dos testes seguintes e causar 429.
+ */
+export async function signupSession(app: INestApplication, body: { name: string; email: string; password: string }) {
+  const server = app.getHttpServer();
+  const created = await request(server).post('/v1/auth/signup').send(body);
+  if (created.status !== 201) {
+    throw new Error(`signup falhou: ${created.status} ${JSON.stringify(created.body)}`);
+  }
+  app.get(getStorageToken()).onApplicationShutdown();
+  const login = await request(server).post('/v1/auth/login').send({ email: body.email, password: body.password });
+  app.get(getStorageToken()).onApplicationShutdown();
+  return login;
 }

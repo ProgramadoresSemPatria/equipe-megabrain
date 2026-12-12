@@ -138,10 +138,11 @@
     "passwordHint": "Mínimo de 8 caracteres",
     "submit": "Criar conta",
     "submitting": "Criando conta…",
+    "created": "Conta criada. Entre com o seu e-mail e a sua senha.",
     "haveAccount": "Já tem conta?",
     "login": "Entrar",
     "errors": {
-      "emailTaken": "E-mail ou senha inválidos",
+      "emailTaken": "E-mail já cadastrado. Entre com a sua senha.",
       "passwordTooShort": "A senha precisa ter no mínimo {min} caracteres.",
       "invalidName": "Informe o seu nome.",
       "invalidEmail": "Informe um e-mail válido.",

@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { type FormEvent, useState } from 'react';
 import { browserApi } from '@/lib/api/browser';
 import type { Schemas } from '@/lib/api/client';
-import { notifyError } from '@/lib/notify';
+import { notifyError, notifySuccess } from '@/lib/notify';
 
 type Field = 'name' | 'email' | 'password';
 type FieldErrors = Partial<Record<Field, string>>;
@@ -72,7 +72,7 @@ function validateRequired(values: Record<Field, string>, t: Translate): FieldErr
 const INPUT_CLASS =
   'h-11 w-full rounded-control border bg-canvas px-4 text-small text-fg outline-none transition-colors placeholder:text-fg-faint focus:border-purple';
 
-/** Formulário de cadastro (AUTH-01..03). A API valida o conteúdo; o web só confere os obrigatórios e mostra a resposta. */
+/** Formulário de cadastro (AUTH-01..03). A API valida o conteúdo; o web só confere os obrigatórios e mostra a resposta. Ao criar a conta, leva ao login. */
 export function SignupForm({ next }: { next: string }) {
   const t = useTranslations('Signup');
   const router = useRouter();
@@ -103,7 +103,9 @@ export function SignupForm({ next }: { next: string }) {
         body: { name: value('name'), email: value('email'), password: value('password') },
       });
       if (response.ok) {
-        router.push(next);
+        // O cadastro não abre sessão (AUTH-01): quem cria a conta entra pelo login, voltando para `next`.
+        notifySuccess(t('created'));
+        router.push(`/login?next=${encodeURIComponent(next)}`);
         return;
       }
       const described = describeError(error, t);

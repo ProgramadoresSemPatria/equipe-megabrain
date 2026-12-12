@@ -158,11 +158,11 @@ describe('T11 schemas do contrato OpenAPI', () => {
   });
 
   it('T11 detecta cabeçalho de resposta ausente', () => {
-    expect(operationSchemas(generated, '/v1/auth/signup', 'post')).toEqual(operationSchemas(official, '/v1/auth/signup', 'post'));
+    expect(operationSchemas(generated, '/v1/auth/login', 'post')).toEqual(operationSchemas(official, '/v1/auth/login', 'post'));
     const changed = structuredClone(generated);
-    const signup = object(object(object(changed.paths)['/v1/auth/signup']).post);
-    const response = object(object(signup.responses)['201']);
+    const login = object(object(object(changed.paths)['/v1/auth/login']).post);
+    const response = object(object(login.responses)['200']);
     delete response.headers;
-    expect(operationSchemas(changed, '/v1/auth/signup', 'post')).not.toEqual(operationSchemas(official, '/v1/auth/signup', 'post'));
+    expect(operationSchemas(changed, '/v1/auth/login', 'post')).not.toEqual(operationSchemas(official, '/v1/auth/login', 'post'));
   });
 });

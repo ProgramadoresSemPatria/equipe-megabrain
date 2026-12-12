@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp } from '../src/create-app';
 import { scheduleDefenseAnswer, scheduleDefenseStart } from '../src/defense/defense-deadlines';
 import { JobsService } from '../src/jobs/jobs.service';
-import { CANDIDATE_FILES, FakeCodeSource, nockAi, questionResponse, resetDb, seedDefense, useCodeSource, waitFor } from './support/helpers';
+import { CANDIDATE_FILES, FakeCodeSource, nockAi, questionResponse, resetDb, seedDefense, useCodeSource, waitFor, signupSession } from './support/helpers';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -28,7 +28,7 @@ describe('T51 prazos da defesa', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     useCodeSource(app, new FakeCodeSource(CANDIDATE_FILES));

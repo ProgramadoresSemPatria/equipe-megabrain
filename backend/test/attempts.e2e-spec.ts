@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
+import { signupSession } from './support/helpers';
 
 describe('T28 iniciar tentativa e /me', () => {
   let app: INestApplication;
@@ -27,9 +28,7 @@ describe('T28 iniciar tentativa e /me', () => {
 
   beforeEach(async () => {
     await clean();
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = res.body.user.id;
   });

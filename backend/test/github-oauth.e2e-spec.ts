@@ -12,6 +12,7 @@ const TOKEN_KEY = Buffer.from(process.env.GITHUB_TOKEN_KEY!, 'base64');
 function cookieHeader(cookies: string[]): string {
   return cookies.map((c) => c.split(';')[0]).join('; ');
 }
+import { signupSession } from './support/helpers';
 
 describe('T26 conectar GitHub (OAuth)', () => {
   let app: INestApplication;
@@ -32,9 +33,7 @@ describe('T26 conectar GitHub (OAuth)', () => {
     await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = cookieHeader(res.get('Set-Cookie') ?? []);
     userId = res.body.user.id;
   });

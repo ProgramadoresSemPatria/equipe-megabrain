@@ -5,7 +5,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/create-app';
 import { AnalysisService } from '../src/review/analysis.service';
-import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, resetDb, reviewResponse, usage, useCodeSource, waitFor } from './support/helpers';
+import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, resetDb, reviewResponse, usage, useCodeSource, waitFor, signupSession } from './support/helpers';
 
 // Cada job leva ~1 s de polling do pg-boss; o fluxo com retries e retomada passa dos 5 s padrão.
 vi.setConfig({ testTimeout: 30_000 });
@@ -28,7 +28,7 @@ describe('T49 análise do código pela IA', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     useCodeSource(app, new FakeCodeSource(CANDIDATE_FILES));
@@ -143,7 +143,7 @@ describe('T49 análise do código pela IA', () => {
     expect((await getAnalysis()).body).toMatchObject({ status: 'DONE', result: { challengeScore: 28, passed: false, outcome: 'RETRY_AVAILABLE' } });
 
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
     userId = signup.body.user.id;
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     await analyzing({ stepsDone: 1, tryNumber: 2 });
@@ -236,7 +236,7 @@ describe('T49 análise do código pela IA', () => {
     expect(early.body).toMatchObject({ code: 'STAGE_NOT_AVAILABLE', details: { status: 'CHALLENGE' } });
 
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Caio', email: 'caio@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Caio', email: 'caio@example.com', password: 'correct-horse-9' });
     userId = signup.body.user.id;
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     await analyzing();

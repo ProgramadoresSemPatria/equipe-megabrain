@@ -4,7 +4,7 @@ import nock from 'nock';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/create-app';
-import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, questionResponse, resetDb, seedDefense, turn, useCodeSource, waitFor } from './support/helpers';
+import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, questionResponse, resetDb, seedDefense, turn, useCodeSource, waitFor, signupSession } from './support/helpers';
 
 // Cada pergunta passa por um job (~1 s de polling do pg-boss): o fluxo de 6 perguntas passa dos 5 s padrão.
 vi.setConfig({ testTimeout: 60_000 });
@@ -25,7 +25,7 @@ describe('T50 conduzir a defesa', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     useCodeSource(app, new FakeCodeSource({ ...CANDIDATE_FILES, 'src/huge.py': 'x = 1\n' }));
@@ -184,7 +184,7 @@ describe('T50 conduzir a defesa', () => {
     expect((await answer(1)).status).toBe(409);
 
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     await begin();

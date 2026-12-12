@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp } from '../src/create-app';
 import { timing } from '../src/config/domain/timing';
 import { decryptToken } from '../src/github/token-crypto';
-import { resetDb, waitFor } from './support/helpers';
+import { resetDb, waitFor, signupSession } from './support/helpers';
 import { BASE_SHA_TEMPLATE, CONFIG_COMMIT, encryptedGhToken, mockProvision, tokenKey } from './support/github-mocks';
 
 // Cada job leva ~1 s de polling do pg-boss.
@@ -28,7 +28,7 @@ describe('T37 provisionar o desafio', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     attemptId = (await prisma.attempt.create({ data: { userId, track: 'AI_ENGINEER', status: 'CHALLENGE', theoryScore: 87, theoryTries: 1 } })).id;

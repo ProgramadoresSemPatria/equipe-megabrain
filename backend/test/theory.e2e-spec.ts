@@ -19,6 +19,7 @@ const bank = Array.from({ length: 40 }, (_, i) => ({
     tags: [],
   },
 }));
+import { signupSession } from './support/helpers';
 
 describe('T32 T33 fluxo e vencimento da teoria', () => {
   let app: INestApplication;
@@ -47,9 +48,7 @@ describe('T32 T33 fluxo e vencimento da teoria', () => {
   beforeEach(async () => {
     await clean();
     await prisma.question.createMany({ data: bank });
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     const attempt = await request(app.getHttpServer()).post('/v1/attempts').set('Cookie', session).send({ track: 'FULL_STACK' });
     attemptId = attempt.body.id;

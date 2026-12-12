@@ -7,7 +7,7 @@ import { CloseJob } from '../src/challenge/close.job';
 import { createApp } from '../src/create-app';
 import { AnalysisService } from '../src/review/analysis.service';
 import { encryptedGhToken } from './support/github-mocks';
-import { resetDb, waitFor } from './support/helpers';
+import { resetDb, waitFor, signupSession } from './support/helpers';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -39,7 +39,7 @@ describe('T41 encerrar o desafio', () => {
     await resetDb(prisma);
     // A análise tem o seu próprio teste: aqui só interessa que o encerramento a dispare.
     enqueue = vi.spyOn(AnalysisService.prototype, 'enqueue').mockResolvedValue(null);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     const userId = signup.body.user.id;
     await prisma.githubAccount.create({ data: { userId, githubId: 1n, login: 'ana', tokenEncrypted: encryptedGhToken() } });

@@ -11,7 +11,7 @@ import { timing } from '../src/config/domain/timing';
 import { encryptToken } from '../src/github/token-crypto';
 import { loadChallengeContent } from '../src/review/challenge-content';
 import { encryptedGhToken, mockEvaluation, tokenKey } from './support/github-mocks';
-import { resetDb, waitFor } from './support/helpers';
+import { resetDb, waitFor, signupSession } from './support/helpers';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -43,7 +43,7 @@ describe('T40 pipeline em andamento e não encontrado', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     const userId = signup.body.user.id;
     await prisma.githubAccount.create({ data: { userId, githubId: 1n, login: 'ana', tokenEncrypted: encryptedGhToken() } });

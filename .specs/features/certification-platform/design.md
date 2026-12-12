@@ -217,7 +217,7 @@ Módulos, cada um com controller fino, serviço de aplicação (Prisma, Octokit,
 
 **Interfaces principais (REST, prefixo `/v1`, exceto `/.well-known/skillproof-signing-key` e `/webhooks/github`, que ficam na raiz):** o contrato completo, com schemas e exemplos por estado de tela, está em `backend/contracts/api.openapi.yaml` (AD-008).
 
-- `POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`
+- `POST /auth/signup` (201 sem corpo e sem cookies: cria a conta e não abre sessão, AD-010), `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`
 - `GET /github/connect`, `GET /github/callback`
 - `GET /me` (usuário, tentativa ativa, carência, certificado), `GET /config` (modo demo e tempos)
 - `POST /attempts {track}`
@@ -245,7 +245,7 @@ Módulos, cada um com controller fino, serviço de aplicação (Prisma, Octokit,
 - `freezeDeadlines(deadlines: Deadline[], pausedAt: Date): FrozenDeadline[]` e `resumeDeadlines(frozen, resumedAt)`
 - `certificateStatus(cert, signatureValid: boolean, now: Date): 'VALID' | 'REVOKED' | 'EXPIRED' | 'INVALID_SIGNATURE'`
 
-**Autenticação:** JWT de acesso de 15 min e refresh token rotativo, ambos em cookies `httpOnly`, `Secure`, `SameSite=Lax`, definidos pela API. O refresh fica gravado como hash e é rotacionado a cada uso. O bloqueio de login é por e-mail: contador de erros e `lockedUntil` (AUTH-06).
+**Autenticação:** o cadastro não abre sessão; só o login define os cookies (AD-010). JWT de acesso de 15 min e refresh token rotativo, ambos em cookies `httpOnly`, `Secure`, `SameSite=Lax`, definidos pela API. O refresh fica gravado como hash e é rotacionado a cada uso. O bloqueio de login é por e-mail: contador de erros e `lockedUntil` (AUTH-06).
 
 **Dependencies**: Prisma, pg-boss, Octokit, cliente de IA local à API, `argon2`, `pdfkit`, `qrcode`.
 

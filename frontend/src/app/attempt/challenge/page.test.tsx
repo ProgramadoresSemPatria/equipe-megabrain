@@ -98,6 +98,8 @@ const IN_PROGRESS_BASE: ChallengeState = {
   steps: [STEP_1_DONE, STEP_2, STEP_3_LOCKED],
   lastPush: LAST_PUSH_4_DE_7,
   closed: null,
+  pausedFrom: null,
+  paused: null,
   serverTime: '2026-12-12T14:57:48Z',
 };
 const NO_STEPS: Pick<ChallengeState, 'currentStep' | 'steps' | 'lastPush' | 'closed' | 'deadlineAt'> = {
@@ -220,6 +222,26 @@ const DESAFIO_REFAZER: ChallengeState = {
   serverTime: '2026-12-12T15:10:00Z',
 };
 
+// Exemplo `desafio-pausado`: pausa durante o desafio; prazo `null` e tempo congelado em `paused`.
+const DESAFIO_PAUSADO: ChallengeState = {
+  ...IN_PROGRESS_BASE,
+  deadlineAt: null,
+  lastPush: null,
+  pausedFrom: 'CHALLENGE',
+  paused: { since: '2026-12-12T14:50:00Z', frozenRemainingSeconds: 2760 },
+  serverTime: '2026-12-12T14:58:00Z',
+};
+// Exemplo `desafio-encerrado-pausado`: a análise estourou o teto de custo; `status` segue `CLOSED`.
+const DESAFIO_ENCERRADO_PAUSADO: ChallengeState = {
+  ...DESAFIO_ENCERRADO,
+  deadlineAt: null,
+  pausedFrom: 'ANALYZING',
+  paused: { since: '2026-12-12T15:06:00Z', frozenRemainingSeconds: null },
+};
+function withPipeline(pipeline: NonNullable<ChallengeState['lastPush']>['pipeline']): ChallengeState {
+  return { ...IN_PROGRESS_BASE, lastPush: { ...LAST_PUSH_4_DE_7, pipeline } };
+}
+
 function problem(status: number, code: string) {
   return Response.json(
     { type: 'about:blank', title: code, status, code },
@@ -255,10 +277,11 @@ function calls(method: string) {
     .map((request) => new URL(request.url).pathname.replace('/api/v1/attempts/current/challenge', '') || '/');
 }
 
-async function renderChallenge() {
+async function renderChallenge(search: { github?: string; code?: string } = {}) {
+  const page = await ChallengePage({ searchParams: Promise.resolve(search) });
   render(
     <NextIntlClientProvider locale="pt" messages={await getMessages('pt')}>
-      <ChallengePage />
+      {page}
     </NextIntlClientProvider>,
   );
 }
@@ -272,6 +295,8 @@ describe('tela do code challenge', () => {
     fetchMock.mockReset();
     replace.mockReset();
     vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.success).mockClear();
+    window.history.replaceState(null, '', '/');
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -281,8 +306,31 @@ describe('tela do code challenge', () => {
     await renderChallenge();
 
     const connect = await screen.findByRole('link', { name: 'Conectar GitHub' });
-    expect(connect).toHaveAttribute('href', '/api/v1/github/connect');
+    expect(connect).toHaveAttribute('href', '/api/v1/github/connect?returnTo=%2Fattempt%2Fchallenge');
     expect(screen.queryByRole('button', { name: /Iniciar desafio/ })).not.toBeInTheDocument();
+  });
+
+  it('GH-02 o retorno ?github=connected mostra o aviso e limpa a query', async () => {
+    window.history.replaceState(null, '', '/attempt/challenge?github=connected');
+    serve(DESAFIO_TERMO);
+    await renderChallenge({ github: 'connected' });
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('GitHub conectado.', expect.anything()));
+    expect(window.location.search).toBe('');
+    expect(window.location.pathname).toBe('/attempt/challenge');
+  });
+
+  it.each([
+    ['GITHUB_OAUTH_FAILED', 'Não foi possível conectar ao GitHub'],
+    ['GITHUB_IN_USE', 'Esta conta do GitHub já está em uso.'],
+  ])('GH-03 o retorno ?github=error&code=%s mostra o aviso e deixa conectar de novo', async (code, message) => {
+    window.history.replaceState(null, '', `/attempt/challenge?github=error&code=${code}`);
+    serve({ ...DESAFIO_TERMO, githubLogin: null });
+    await renderChallenge({ github: 'error', code });
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining(message), expect.anything()));
+    expect(window.location.search).toBe('');
+    expect(await screen.findByRole('link', { name: 'Conectar GitHub' })).toBeInTheDocument();
   });
 
   it('CHAL-02 o termo precisa ser aceito e "Iniciar desafio" envia acceptTerms', async () => {
@@ -359,6 +407,52 @@ describe('tela do code challenge', () => {
         expect.objectContaining({ description: 'Tente mais uma vez.' }),
       ),
     );
+  });
+
+  it('CHAL-21 503 ao enviar sem push avisa que o GitHub não respondeu e deixa reenviar', async () => {
+    serve(CODE_CHALLENGE, { '/steps/2/submit': () => problem(503, 'SERVICE_UNAVAILABLE') });
+    await renderChallenge();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Enviar etapa 2/ }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'O GitHub não respondeu e nada foi gasto.',
+        expect.objectContaining({ description: 'Tente enviar de novo em instantes.' }),
+      ),
+    );
+    expect(screen.getByRole('button', { name: /Enviar etapa 2/ })).toBeEnabled();
+  });
+
+  it('com as 3 etapas aceitas some o "Enviar etapa" e sobra o "Finalizar desafio"', async () => {
+    serve({
+      ...CODE_CHALLENGE,
+      currentStep: 3,
+      steps: [STEP_1_DONE, { ...STEP_1_DONE, number: 2 }, { ...STEP_1_DONE, number: 3 }],
+    });
+    await renderChallenge();
+
+    expect(await screen.findByRole('button', { name: 'Finalizar desafio' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Enviar etapa/ })).not.toBeInTheDocument();
+  });
+
+  it('409 STEP_NOT_CURRENT ao enviar recarrega o estado em vez de mostrar erro', async () => {
+    const server = serve(CODE_CHALLENGE, { '/steps/2/submit': () => problem(409, 'STEP_NOT_CURRENT') });
+    await renderChallenge();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Enviar etapa 2/ }));
+    server.set(AGUARDANDO_PIPELINE);
+
+    expect(await screen.findByText('Aguardando pipeline')).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('409 STAGE_NOT_AVAILABLE (tentativa ainda na teoria) volta ao dashboard, sem tela de erro', async () => {
+    fetchMock.mockResolvedValue(problem(409, 'STAGE_NOT_AVAILABLE'));
+    await renderChallenge();
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('erro ao enviar a etapa mostra a mensagem do envio em toast', async () => {
@@ -613,6 +707,106 @@ describe('tela do code challenge', () => {
 
     expect(screen.getByText('Desafio encerrado')).toBeInTheDocument();
     expect(screen.queryByText('Aguardando pipeline')).not.toBeInTheDocument();
+  });
+
+  it('ATT-09 pausado esconde Enviar etapa e Finalizar e mostra o tempo congelado, sem relógio correndo', async () => {
+    serve(DESAFIO_PAUSADO);
+    await renderChallenge();
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    expect(screen.getByText('46:00')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Enviar etapa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finalizar desafio' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+  });
+
+  it('ATT-10 encerrado e pausado mostra a pausa em vez de "Analisando" e para de consultar', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve(DESAFIO_ENCERRADO_PAUSADO);
+    await renderChallenge();
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    expect(screen.queryByText('Analisando o código da sua solução…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tempo congelado:')).not.toBeInTheDocument();
+    const before = fetchMock.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(CHALLENGE_POLL_MS * 3));
+
+    expect(fetchMock.mock.calls.length).toBe(before);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('409 ATTEMPT_PAUSED ao enviar a etapa recarrega e mostra a pausa, sem toast de erro', async () => {
+    const server = serve(CODE_CHALLENGE, { '/steps/2/submit': () => problem(409, 'ATTEMPT_PAUSED') });
+    await renderChallenge();
+
+    const submit = await screen.findByRole('button', { name: 'Enviar etapa 2' });
+    server.set(DESAFIO_PAUSADO);
+    fireEvent.click(submit);
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('CHAL-12 mostra o pipeline do último push na fila, em execução ou sem resultado confiável', async () => {
+    serve(withPipeline({ status: 'PENDING', steps: [] }));
+    await renderChallenge();
+    expect(await screen.findByText('O pipeline do último push está na fila…')).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ status: 'RUNNING', steps: [] }, 'O pipeline do último push está rodando…'],
+    [{ status: 'NOT_FOUND', steps: [] }, 'Não há resultado confiável do pipeline para este push. Faça um novo push e aguarde.'],
+    [{ status: 'COMPLETED', steps: [] }, 'O pipeline terminou, mas não trouxe testes desta etapa.'],
+  ] as const)('CHAL-12 pipeline %j mostra "%s"', async (pipeline, message) => {
+    serve(withPipeline({ status: pipeline.status, steps: [] }));
+    await renderChallenge();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it('CHAL-12 pipeline concluído mostra os testes da etapa atual logo após o push', async () => {
+    serve(CODE_CHALLENGE);
+    await renderChallenge();
+
+    expect(await screen.findByText('4 de 7 passando')).toBeInTheDocument();
+    expect(screen.getByText('test_multi_chunk_citation')).toBeInTheDocument();
+  });
+
+  it('CHAL-17 finalizar com o servidor ainda IN_PROGRESS (202 na fila) segue consultando até a análise', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // A resposta do `finish` é o estado de antes do `challenge.close` rodar: ainda `IN_PROGRESS`.
+    const server = serve(CODE_CHALLENGE, { '/finish': () => Response.json(CODE_CHALLENGE, { status: 202 }) });
+    await renderChallenge();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Finalizar desafio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e finalizar' }));
+
+    // A confirmação sai da tela e as ações ficam travadas enquanto o servidor encerra.
+    expect(await screen.findByText('Encerrando o desafio…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar e finalizar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enviar etapa 2' })).toBeDisabled();
+
+    server.set(DESAFIO_ENCERRADO);
+    await act(() => vi.advanceTimersByTimeAsync(CHALLENGE_POLL_MS));
+    expect(await screen.findByText('Desafio encerrado')).toBeInTheDocument();
+
+    server.set({ ...DESAFIO_ENCERRADO, status: 'PASSED' });
+    await act(() => vi.advanceTimersByTimeAsync(CHALLENGE_POLL_MS));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/attempt/analysis'));
+  });
+
+  it('CHAL-17 o 202 do finish ainda IN_PROGRESS não deixa a tela parada se o servidor encerra depois', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = serve(CODE_CHALLENGE, { '/finish': () => Response.json(CODE_CHALLENGE, { status: 202 }) });
+    await renderChallenge();
+    fireEvent.click(await screen.findByRole('button', { name: 'Finalizar desafio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e finalizar' }));
+    await screen.findByText('Encerrando o desafio…');
+
+    // Direto para `PASSED`, como no teste real: a análise terminou antes da próxima consulta.
+    server.set({ ...DESAFIO_ENCERRADO, status: 'PASSED' });
+    await act(() => vi.advanceTimersByTimeAsync(CHALLENGE_POLL_MS));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/attempt/analysis'));
   });
 
   it('não consulta de novo nos estados em que só o candidato muda algo', async () => {

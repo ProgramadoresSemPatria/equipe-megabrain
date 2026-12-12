@@ -1,9 +1,39 @@
 # Templates do code challenge
 
 Cada pasta `templates/<trilha>/` é publicada como o repositório-template da
-trilha. `templates/_solutions/<trilha>/` tem a solução de referência e **fica
-fora do que é publicado**: copie os arquivos dela por cima de `src/` para
-conferir o grader.
+trilha (AD-009).
+
+## Publicação
+
+```bash
+templates/publish.sh ai-engineer   # e full-stack, data-engineer
+```
+
+O script publica os arquivos versionados da pasta no `HEAD` em
+`<dono>/skillproof-template-<trilha>`, público e marcado como template, com um commit só que
+cita o SHA do monorepo. O dono padrão é a conta logada no `gh`; passe outro como segundo
+argumento. Publicar de novo substitui o template; os repositórios de candidatos já criados não
+mudam. Os templates de hoje:
+
+| Trilha | Repositório-template |
+|---|---|
+| AI Engineer | `matheuscostabeber/skillproof-template-ai-engineer` |
+| Full Stack | `matheuscostabeber/skillproof-template-full-stack` |
+| Data Engineer | `matheuscostabeber/skillproof-template-data-engineer` |
+
+## Soluções de referência
+
+As soluções de referência e os testes do grader contra elas (`grader/unit/test_blackbox.py`, que
+também trazem soluções parciais de cada etapa) ficam no repositório privado
+`ProgramadoresSemPatria/repo-privado-matheus`: este repositório é público. Para conferir o
+grader, copie-os de lá; os destinos, `templates/_solutions/<trilha>/` e
+`templates/<trilha>/grader/unit/test_blackbox.py`, estão no `.gitignore`:
+
+```bash
+../repo-privado-matheus/instalar-solucoes.sh .
+```
+
+Sem eles, `uv run pytest` em `grader/` roda só os testes do gerador de dados.
 
 ## `ai-engineer`
 
@@ -113,7 +143,7 @@ cd templates/full-stack/grader && APP_URL=http://127.0.0.1:8000 uv run pytest te
 ```
 
 `uv run pytest` em `grader/` testa o próprio grader com o Node do PATH (22.6 ou mais novo)
-contra a referência (`templates/_solutions/full-stack/`), os stubs, as etapas parciais, uma
+contra a referência (`templates/_solutions/full-stack/`, ver "Soluções de referência"), os stubs, as etapas parciais, uma
 resposta fixa e os limites das variantes.
 
 As variantes ficam dentro dos limites do schema (`slotMinutes` 15 ou 30,
@@ -163,7 +193,7 @@ exigem saída 0 em todas as execuções dele. O banco é lido de uma cópia, sem
 a extensões. Os testes de uma etapa não dependem das seguintes.
 
 `uv run pytest` em `grader/` roda tudo como o workflow, com o ETL num processo local, contra a
-referência (`templates/_solutions/data-engineer/`), os stubs, as etapas parciais, um ETL que
+referência (`templates/_solutions/data-engineer/`, ver "Soluções de referência"), os stubs, as etapas parciais, um ETL que
 apaga tudo antes de cada lote, uma resposta fixa e outras variantes.
 
 As variantes ficam dentro dos limites do schema: `delimiter` `,`, `;` ou `|`; `decimalSeparator`

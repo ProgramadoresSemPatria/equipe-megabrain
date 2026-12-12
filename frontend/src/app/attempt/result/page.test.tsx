@@ -34,6 +34,8 @@ const APROVADO: ResultState = {
   attemptId: '7d1c2a4e-5b6f-4c3d-9e8a-1f2b3c4d5e6f',
   track: 'AI_ENGINEER',
   status: 'APPROVED',
+  attemptStatus: 'APPROVED',
+  pausedFrom: null,
   failureReason: null,
   failedStage: null,
   stages: [
@@ -60,6 +62,7 @@ const REPROVADO: ResultState = {
   ...APROVADO,
   attemptId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
   status: 'FAILED',
+  attemptStatus: 'FAILED',
   failureReason: 'FINAL_BELOW_MINIMUM',
   stages: [
     { stage: 'THEORY', score: 81, weight: 0.2, points: 16.2 },
@@ -85,7 +88,14 @@ const REPROVADO_NA_ETAPA: ResultState = {
   defense: null,
   cooldownUntil: '2026-12-15T14:40:00Z',
 };
-const PENDENTE: ResultState = { ...REPROVADO_NA_ETAPA, status: 'PENDING', failureReason: null, failedStage: null };
+// Exemplo `resultado-calculando`: só em `EVALUATING` o resultado final está sendo calculado.
+const PENDENTE: ResultState = {
+  ...REPROVADO_NA_ETAPA,
+  status: 'PENDING',
+  attemptStatus: 'EVALUATING',
+  failureReason: null,
+  failedStage: null,
+};
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -146,6 +156,33 @@ describe('tela do resultado', () => {
     expect(screen.queryByRole('link', { name: 'Ver certificado' })).not.toBeInTheDocument();
   });
 
+  it('aprovado sem certificado: consulta de novo até a emissão sair', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let current: ResultState = { ...APROVADO, certificate: null };
+    fetchMock.mockImplementation(async () => Response.json(current));
+    await renderResult();
+
+    expect(await screen.findByText(/está sendo emitido/)).toBeInTheDocument();
+
+    current = APROVADO;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RESULT_POLL_MS + 100);
+    });
+
+    expect(await screen.findByRole('link', { name: 'Ver certificado' })).toBeInTheDocument();
+    expect(screen.queryByText(/está sendo emitido/)).not.toBeInTheDocument();
+  });
+
+  it('aprovado com o certificado revogado: não diz que ele vale até uma data', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ ...APROVADO, certificate: { ...APROVADO.certificate!, status: 'REVOKED' } }),
+    );
+    await renderResult();
+
+    expect(await screen.findByText(/Seu certificado foi revogado/)).toBeInTheDocument();
+    expect(screen.queryByText(/vale até/)).not.toBeInTheDocument();
+  });
+
   it('aprovado: copia o link de verificação', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -200,6 +237,50 @@ describe('tela do resultado', () => {
       await vi.advanceTimersByTimeAsync(RESULT_POLL_MS + 100);
     });
     expect(await screen.findByText('Não aprovada')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['THEORY', null, '/attempt/theory'],
+    ['CHALLENGE', null, '/attempt/challenge'],
+    ['ANALYZING', null, '/attempt/analysis'],
+    ['DEFENSE', null, '/attempt/defense'],
+    ['PAUSED', 'DEFENSE', '/attempt/defense'],
+    ['PAUSED', 'CHALLENGE', '/attempt/challenge'],
+    ['PAUSED', 'ANALYZING', '/attempt/analysis'],
+    ['PAUSED', 'EVALUATING', '/attempt/defense'],
+  ] as const)('pendente com attemptStatus %s e pausedFrom %s leva para %s, sem "Calculando"', async (attemptStatus, pausedFrom, href) => {
+    fetchMock.mockImplementation(async () => Response.json({ ...PENDENTE, attemptStatus, pausedFrom }));
+    await renderResult();
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(href));
+    expect(screen.queryByText('Calculando o resultado…')).not.toBeInTheDocument();
+  });
+
+  it('só mostra "Calculando" em EVALUATING e não redireciona', async () => {
+    fetchMock.mockImplementation(async () => Response.json(PENDENTE));
+    await renderResult();
+
+    expect(await screen.findByText('Calculando o resultado…')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('500 DATA_CORRUPTED mostra mensagem própria, sem "Tentar de novo" e sem consultar de novo', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fetchMock.mockImplementation(async () =>
+      Response.json(
+        { type: 'about:blank', title: 'Dado inválido', status: 500, code: 'DATA_CORRUPTED' },
+        { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    );
+    await renderResult();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível montar o seu resultado.');
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument();
+    const before = fetchMock.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RESULT_POLL_MS * 3);
+    });
+    expect(fetchMock.mock.calls.length).toBe(before);
   });
 
   it('volta ao dashboard sem tentativa (404)', async () => {

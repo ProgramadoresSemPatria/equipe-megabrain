@@ -45,16 +45,18 @@ function ScoreRing({ score, tone }: { score: number | null; tone: Tone }) {
     <div className="relative size-40 shrink-0">
       <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden="true">
         <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="9" className="stroke-chip" />
-        <circle
-          cx="60"
-          cy="60"
-          r={RING_RADIUS}
-          fill="none"
-          strokeWidth="9"
-          strokeLinecap="round"
-          strokeDasharray={`${filled} ${RING_LENGTH}`}
-          className={STROKE_TONE[tone]}
-        />
+        {filled > 0 && (
+          <circle
+            cx="60"
+            cy="60"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="9"
+            strokeLinecap="round"
+            strokeDasharray={`${filled} ${RING_LENGTH}`}
+            className={STROKE_TONE[tone]}
+          />
+        )}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="font-title text-title-1 leading-none font-bold">{score ?? '—'}</span>
@@ -91,6 +93,13 @@ function CopyLinkButton({ url }: { url: string }) {
   );
 }
 
+// O resultado traz o certificado da tentativa com o status de hoje: revogado ou vencido não "vale até" nada.
+const CERTIFICATE_BODY = {
+  VALID: 'approved.body',
+  REVOKED: 'approved.bodyRevoked',
+  EXPIRED: 'approved.bodyExpired',
+} as const satisfies Record<Schemas['CertificateStatus'], string>;
+
 function ApprovedHero({ state }: { state: ResultState }) {
   const t = useTranslations('Result');
   const format = useFormatter();
@@ -110,7 +119,7 @@ function ApprovedHero({ state }: { state: ResultState }) {
       <h2 className="mt-3 font-title text-title-2 leading-tight font-bold">{t('approved.title', { track })}</h2>
       <p className="mt-3 text-small text-fg-muted">
         {certificate
-          ? t('approved.body', { ...scores, expires: format.dateTime(new Date(certificate.expiresAt), { dateStyle: 'long' }) })
+          ? t(CERTIFICATE_BODY[certificate.status], { ...scores, expires: format.dateTime(new Date(certificate.expiresAt), { dateStyle: 'long' }) })
           : t('approved.bodyIssuing', scores)}
       </p>
       {certificate && (

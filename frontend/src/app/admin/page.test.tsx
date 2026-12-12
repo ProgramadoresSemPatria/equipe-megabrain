@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/i18n/messages';
@@ -14,6 +14,19 @@ vi.mock('next/navigation', () => ({
 }));
 
 const fetchMock = vi.fn<typeof fetch>();
+
+// `GET /v1/me` decide se a moldura admin aparece; não entra na contagem de chamadas de `fetchMock`.
+let meRole: 'ADMIN' | 'USER' = 'ADMIN';
+function fetchWithMe(input: RequestInfo | URL, init?: RequestInit) {
+  if (new URL((input as Request).url).pathname.endsWith('/v1/me')) {
+    return Promise.resolve(
+      Response.json({
+        user: { id: '0f1e2d3c-4b5a-4968-8776-655443322110', name: 'Admin', email: 'admin@example.com', role: meRole },
+      }),
+    );
+  }
+  return fetchMock(input, init);
+}
 
 // Espelha o exemplo `admin-tentativas` de `GET /v1/admin/attempts` em backend/contracts/api.openapi.yaml.
 const PAGINA: Schemas['AdminAttemptPage'] = {
@@ -57,13 +70,33 @@ function requestUrl(index = 0) {
 describe('lista de tentativas do admin', () => {
   beforeEach(() => {
     search = '';
-    vi.stubGlobal('fetch', fetchMock);
+    meRole = 'ADMIN';
+    vi.stubGlobal('fetch', fetchWithMe);
   });
 
   afterEach(() => {
     fetchMock.mockReset();
     push.mockReset();
     vi.unstubAllGlobals();
+  });
+
+  it('ADM-05 quem não é admin não vê a moldura admin nem chama a API de admin', async () => {
+    meRole = 'USER';
+    await renderAdmin();
+
+    expect(await screen.findByText('Esta área é só para administradores.')).toBeInTheDocument();
+    expect(screen.queryByText('Admin', { selector: 'span' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Navegação do admin' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Voltar ao painel' })).toHaveAttribute('href', '/dashboard');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('enquanto o /me carrega não mostra a moldura admin', async () => {
+    await renderAdmin();
+
+    expect(screen.queryByRole('navigation', { name: 'Navegação do admin' })).not.toBeInTheDocument();
+    fetchMock.mockResolvedValue(Response.json(PAGINA));
+    expect(await screen.findByRole('navigation', { name: 'Navegação do admin' })).toBeInTheDocument();
   });
 
   it('ADM-01 lista as tentativas com nota e sinais, e leva ao detalhe', async () => {
@@ -76,6 +109,18 @@ describe('lista de tentativas do admin', () => {
     expect(screen.getByText('83')).toBeInTheDocument();
     expect(screen.getByText('128 tentativas · 2 nesta página')).toBeInTheDocument();
     expect(requestUrl().pathname).toBe('/api/v1/admin/attempts');
+  });
+
+  it('a tabela tem legenda e cabeçalhos de coluna para leitores de tela', async () => {
+    fetchMock.mockResolvedValue(Response.json(PAGINA));
+    await renderAdmin();
+
+    const table = await screen.findByRole('table', { name: /Tentativas de certificação/ });
+    const headers = within(table).getAllByRole('columnheader');
+    expect(headers).toHaveLength(6);
+    for (const header of headers) {
+      expect(header).toHaveAttribute('scope', 'col');
+    }
   });
 
   it('sem filtros não manda track, status nem hasSignals', async () => {

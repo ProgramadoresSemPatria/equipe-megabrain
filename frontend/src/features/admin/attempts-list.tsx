@@ -170,14 +170,15 @@ export function AttemptsList() {
             // No celular a tabela rola na horizontal dentro do card, em vez de estourar a página.
             <div className="-mx-1 overflow-x-auto px-1">
               <table className="w-full text-left text-small whitespace-nowrap">
+                <caption className="sr-only">{t('list.caption')}</caption>
                 <thead>
                   <tr className="text-caption text-fg-subtle">
-                    <th className="py-2 pr-4 font-normal">{t('list.candidate')}</th>
-                    <th className="py-2 pr-4 font-normal">{t('list.track')}</th>
-                    <th className="py-2 pr-4 font-normal">{t('list.status')}</th>
-                    <th className="py-2 pr-4 font-normal">{t('list.score')}</th>
-                    <th className="py-2 pr-4 font-normal">{t('list.signals')}</th>
-                    <th className="py-2 font-normal">{t('list.updated')}</th>
+                    <th scope="col" className="py-2 pr-4 font-normal">{t('list.candidate')}</th>
+                    <th scope="col" className="py-2 pr-4 font-normal">{t('list.track')}</th>
+                    <th scope="col" className="py-2 pr-4 font-normal">{t('list.status')}</th>
+                    <th scope="col" className="py-2 pr-4 font-normal">{t('list.score')}</th>
+                    <th scope="col" className="py-2 pr-4 font-normal">{t('list.signals')}</th>
+                    <th scope="col" className="py-2 font-normal">{t('list.updated')}</th>
                   </tr>
                 </thead>
                 <tbody>

@@ -22,6 +22,12 @@ const STATUS_TONE: Record<CertificateStatus, string> = {
   EXPIRED: 'text-warn',
 };
 
+/** Aviso em destaque acima do card quando o certificado não está válido (o status vem do `GET /v1/certificates/mine`). */
+const STATUS_NOTE_TONE = {
+  REVOKED: 'border-fail-border bg-fail-bg text-fail',
+  EXPIRED: 'border-warn-border bg-warn-bg text-warn',
+} as const;
+
 /** Como o SECONDARY_BUTTON, com menos recuo lateral para "Copiar link de verificação" caber numa linha do painel. */
 const ACTION_BUTTON =
   'inline-flex h-12 w-full items-center justify-center gap-2 rounded-control border border-card-border px-3 text-small font-bold transition-colors hover:bg-option disabled:opacity-50';
@@ -182,6 +188,11 @@ export function CertificateView({ certificate }: { certificate: MyCertificate })
         </h1>
         <p className="mt-2 text-small text-fg-muted">{t('subtitle')}</p>
       </header>
+      {certificate.status !== 'VALID' && (
+        <p role="status" className={`rounded-option border px-5 py-3 text-small font-bold ${STATUS_NOTE_TONE[certificate.status]}`}>
+          {t(`statusNote.${certificate.status}`)}
+        </p>
+      )}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <CertificateCard certificate={certificate} />
         <ActionsPanel certificate={certificate} />

@@ -1,26 +1,17 @@
 import { useTranslations } from 'next-intl';
 import { AppShell } from '@/components/app-shell';
 import { Dashboard } from '@/features/dashboard/dashboard';
+import { type GithubReturn, type GithubReturnParams, parseGithubReturn } from '@/lib/github';
 
 type DashboardPageProps = {
-  searchParams: Promise<{ github?: string | string[]; code?: string | string[] }>;
+  searchParams: Promise<GithubReturnParams>;
 };
 
-function single(value: string | string[] | undefined) {
-  return typeof value === 'string' ? value : undefined;
-}
-
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
-  const { github, code } = await searchParams;
-  const status = single(github);
-  const result =
-    status === 'connected' || status === 'error'
-      ? ({ status, code: single(code) } as const)
-      : undefined;
-  return <DashboardScreen github={result} />;
+  return <DashboardScreen github={parseGithubReturn(await searchParams)} />;
 }
 
-function DashboardScreen({ github }: { github?: { status: 'connected' | 'error'; code?: string } }) {
+function DashboardScreen({ github }: { github?: GithubReturn }) {
   const t = useTranslations('Dashboard');
 
   return (

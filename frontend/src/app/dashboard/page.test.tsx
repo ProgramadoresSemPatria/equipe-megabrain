@@ -239,6 +239,24 @@ describe('dashboard', () => {
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['CHALLENGE', '/attempt/challenge'],
+    ['ANALYZING', '/attempt/analysis'],
+    ['DEFENSE', '/attempt/defense'],
+    ['EVALUATING', '/attempt/defense'],
+  ] as const)('ATT-09 pausada a partir de %s leva para %s, e não sempre para a análise', async (pausedFrom, href) => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        ...PAUSADA,
+        activeAttempt: { ...PAUSADA.activeAttempt, pausedFrom },
+      }),
+    );
+    await renderDashboard();
+
+    const link = await screen.findByRole('link', { name: 'Ver tentativa' });
+    expect(link).toHaveAttribute('href', href);
+  });
+
   it('um erro ao carregar mostra o aviso e permite tentar de novo', async () => {
     fetchMock.mockRejectedValueOnce(new TypeError('rede'));
     fetchMock.mockResolvedValueOnce(Response.json(NONE));
@@ -275,5 +293,26 @@ describe('dashboard', () => {
       expect(toast.error).toHaveBeenCalledWith('Esta conta do GitHub já está em uso.', expect.anything()),
     );
     await screen.findByText('Escolher trilha');
+  });
+
+  it('GH-02 depois do aviso a query ?github= sai da URL', async () => {
+    window.history.replaceState(null, '', '/dashboard?github=error&code=GITHUB_IN_USE');
+    fetchMock.mockResolvedValue(Response.json(NONE));
+    await renderDashboard({ github: 'error', code: 'GITHUB_IN_USE' });
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(window.location.search).toBe('');
+    expect(window.location.pathname).toBe('/dashboard');
+  });
+
+  it('um valor desconhecido em ?github= não mostra aviso nem mexe na URL', async () => {
+    window.history.replaceState(null, '', '/dashboard?github=foo');
+    fetchMock.mockResolvedValue(Response.json(NONE));
+    await renderDashboard({ github: 'foo' });
+
+    await screen.findByText('Escolher trilha');
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?github=foo');
   });
 });

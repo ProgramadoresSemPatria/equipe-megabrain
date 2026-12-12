@@ -13,6 +13,14 @@ interface ShellFrameProps {
   children: ReactNode;
 }
 
+const MAIN_ID = 'main-content';
+
+/** Foca o `<main>` sem mudar o hash da URL (o App Router trata o `#` como navegação). */
+function focusMain(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault();
+  document.getElementById(MAIN_ID)?.focus();
+}
+
 /**
  * Moldura comum das telas logadas e do admin. A partir de `md` o menu fica fixo ao lado, como no
  * design (design/exports/); abaixo disso ele vira uma gaveta que abre pela direita, do mesmo lado do botão da
@@ -49,6 +57,13 @@ export function ShellFrame({ brand, nav, children }: ShellFrameProps) {
 
   return (
     <div className="min-h-screen md:flex">
+      <a
+        href={`#${MAIN_ID}`}
+        onClick={focusMain}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-60 focus:rounded-control focus:bg-purple focus:px-4 focus:py-2 focus:text-small focus:font-semibold focus:text-fg"
+      >
+        {t('skipToContent')}
+      </a>
       {open ? (
         <div aria-hidden="true" onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-black/70 md:hidden" />
       ) : null}
@@ -96,7 +111,7 @@ export function ShellFrame({ brand, nav, children }: ShellFrameProps) {
           </button>
         </header>
         {/* No celular, o fim da página fica acima do selo fixo "Modo demo" (DemoBadge). */}
-        <main className="flex-1 px-4 pt-6 pb-20 md:px-8 md:py-8">{children}</main>
+        <main id={MAIN_ID} tabIndex={-1} className="flex-1 px-4 pt-6 pb-20 outline-none md:px-8 md:py-8">{children}</main>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
+import { signupSession } from './support/helpers';
 
 describe('T28 iniciar tentativa e /me', () => {
   let app: INestApplication;
@@ -11,6 +12,7 @@ describe('T28 iniciar tentativa e /me', () => {
   let userId: string;
 
   async function clean() {
+    await prisma.timelineEvent.deleteMany();
     await prisma.certificate.deleteMany();
     await prisma.adminAlert.deleteMany();
     await prisma.refreshToken.deleteMany();
@@ -26,9 +28,7 @@ describe('T28 iniciar tentativa e /me', () => {
 
   beforeEach(async () => {
     await clean();
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = res.body.user.id;
   });
@@ -41,6 +41,22 @@ describe('T28 iniciar tentativa e /me', () => {
 
   const start = (track: unknown) => request(app.getHttpServer()).post('/v1/attempts').set('Cookie', session).send({ track });
   const me = () => request(app.getHttpServer()).get('/v1/me').set('Cookie', session);
+
+  it('VER-09 criar a tentativa grava o evento ATTEMPT_STARTED com a role, para a linha do tempo do admin', async () => {
+    const res = await start('AI_ENGINEER');
+
+    const events = await prisma.timelineEvent.findMany({ where: { attemptId: res.body.id } });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ kind: 'ATTEMPT_STARTED', data: { track: 'AI_ENGINEER' } });
+  });
+
+  it('VER-09 tentativa recusada (409) não grava evento nenhum', async () => {
+    await start('AI_ENGINEER');
+    const second = await start('FULL_STACK');
+
+    expect(second.status).toBe(409);
+    expect(await prisma.timelineEvent.count()).toBe(1);
+  });
 
   it('ATT-01 cria a tentativa na role escolhida em THEORY e /me mostra a tentativa ativa', async () => {
     const res = await start('AI_ENGINEER');

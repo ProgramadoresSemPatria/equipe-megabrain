@@ -1,30 +1,16 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect } from 'react';
 import { useMe } from '@/hooks/use-me';
-import { notifyError, notifySuccess } from '@/lib/notify';
+import { useGithubReturn } from '@/hooks/use-github-return';
+import type { GithubReturn } from '@/lib/github';
 import { DashboardView } from './dashboard-view';
 
-/** Resultado do retorno do OAuth do GitHub (`?github=`); o fluxo completo é da T75. */
-type GithubResult = { status: 'connected' | 'error'; code?: string };
-
 /** Mostra o estado do candidato a partir do `/v1/me` (`useMe`). */
-export function Dashboard({ github }: { github?: GithubResult }) {
+export function Dashboard({ github }: { github?: GithubReturn }) {
   const t = useTranslations('Dashboard');
-  const tGithub = useTranslations('Dashboard.github');
   const { me, failed, reload } = useMe();
-  const githubStatus = github?.status;
-  const githubCode = github?.code;
-
-  // O retorno do OAuth chega pela URL (`?github=`); o resultado sai como toast, não dentro da tela.
-  useEffect(() => {
-    if (githubStatus === 'connected') {
-      notifySuccess(tGithub('connected'));
-    } else if (githubStatus === 'error') {
-      notifyError(githubCode === 'GITHUB_IN_USE' ? tGithub('errorInUse') : tGithub('error'));
-    }
-  }, [githubStatus, githubCode, tGithub]);
+  useGithubReturn(github);
 
   function renderContent() {
     if (me) {

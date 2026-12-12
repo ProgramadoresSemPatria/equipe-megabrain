@@ -28,7 +28,8 @@ info:
     - **"current"** em `/attempts/current/...` é a tentativa ativa do usuário ou, se não houver,
       a última encerrada (para a tela de resultado).
     - **Idioma**: textos de conteúdo (questões, instruções, critérios, perguntas da IA) vêm no
-      idioma do `Accept-Language` (`pt*` → Português, senão Inglês; I18N-01, I18N-02).
+      idioma do `Accept-Language`: vale a tag de maior `q` (empate pela ordem; `q=0` é ignorado) e
+      `pt*` → Português, senão Inglês; sem o header, Inglês (I18N-01, I18N-02).
       Textos de interface e mensagens de erro são traduzidos pelo web a partir dos códigos.
 
     ## Mock
@@ -268,6 +269,7 @@ x-fixtures:
       - { kind: STEP_ACCEPTED, at: '2026-12-12T14:52:00Z', data: { step: 1, sha: 51c0e9a4b1f2d3c4e5f6a7b8c9d0e1f2a3b4c5d6 } }
       - { kind: STEP_ACCEPTED, at: '2026-12-12T15:19:00Z', data: { step: 2, sha: 8d24f31c0e9a4b1f2d3c4e5f6a7b8c9d0e1f2a3b } }
       - { kind: STEP_ACCEPTED, at: '2026-12-12T15:33:00Z', data: { step: 3, sha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f } }
+      - { kind: CHALLENGE_CLOSED, at: '2026-12-12T15:34:00Z', data: { reason: FINISHED, finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f, stepsDone: 3 } }
       - { kind: DEFENSE_DONE, at: '2026-12-12T15:41:00Z', data: { score: 86 } }
       - { kind: CERT_ISSUED, at: '2026-12-12T15:44:00Z', data: null }
 
@@ -301,7 +303,7 @@ paths:
     post:
       tags: [auth]
       operationId: signup
-      summary: Criar conta e autenticar (AUTH-01..04)
+      summary: Criar conta, sem abrir sessão (AUTH-01..04)
       security: []
       requestBody:
         required: true
@@ -314,17 +316,7 @@ paths:
                 value: { name: Ana Ribeiro, email: ana@example.com, password: 'correct-horse-9' }
       responses:
         '201':
-          description: Conta criada; cookies de sessão definidos
-          headers:
-            Set-Cookie:
-              $ref: '#/components/headers/SetSessionCookies'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Me'
-              examples:
-                cadastro:
-                  $ref: '#/components/examples/me-escolha-trilha-sem-github'
+          description: Conta criada. Não abre sessão e não define cookies; o cliente entra pelo `POST /v1/auth/login` (AUTH-01).
         '400':
           description: Validação falhou. Senha com menos de 8 caracteres devolve sempre `PASSWORD_TOO_SHORT` (AUTH-03), não o `VALIDATION_FAILED` genérico.
           content:
@@ -472,7 +464,21 @@ paths:
       summary: Iniciar o OAuth do GitHub (GH-01)
       description: |
         Navegação do navegador, não chamada fetch. Redireciona para o GitHub pedindo os escopos
-        `public_repo` e `admin:repo_hook`, com um `state` anti-CSRF guardado em cookie.
+        `public_repo` e `admin:repo_hook`, com um `state` anti-CSRF guardado em cookie HttpOnly.
+
+        `returnTo` (opcional) escolhe a tela do web para onde o callback devolve o candidato. Só vale um
+        caminho exato da lista fechada `/dashboard`, `/tracks` ou `/attempt/challenge`, sem query, fragmento,
+        esquema, `//` nem `\`. Qualquer outro valor é ignorado (sem erro) e o callback pousa em `/dashboard`.
+        O valor aceito vai num segundo cookie HttpOnly, com o mesmo prazo do `state`, e é validado de novo
+        no callback; nunca viaja na URL do GitHub.
+      parameters:
+        - name: returnTo
+          in: query
+          required: false
+          description: Caminho interno do web para o retorno do OAuth (lista fechada; ver descrição da operação)
+          schema:
+            type: string
+            enum: [/dashboard, /tracks, /attempt/challenge]
       responses:
         '302':
           description: Redireciona para `https://github.com/login/oauth/authorize?...`
@@ -488,17 +494,26 @@ paths:
       operationId: githubCallback
       summary: Retorno do OAuth do GitHub (GH-02..04)
       description: |
-        Navegação do navegador. Sempre redireciona para o web:
-        - sucesso: `<WEB_URL>/dashboard?github=connected`
-        - falha ou negado (GH-03): `<WEB_URL>/dashboard?github=error&code=GITHUB_OAUTH_FAILED`
-        - conta já vinculada a outro usuário (GH-04): `<WEB_URL>/dashboard?github=error&code=GITHUB_IN_USE`
+        Navegação do navegador. Sempre redireciona para o web, nunca responde JSON. `<RETORNO>` é o
+        `returnTo` aceito no `connect` ou `/dashboard` quando não houve:
+        - sucesso: `<WEB_URL><RETORNO>?github=connected`
+        - falha ou negado (GH-03): `<WEB_URL><RETORNO>?github=error&code=GITHUB_OAUTH_FAILED`
+        - conta já vinculada a outro usuário (GH-04): `<WEB_URL><RETORNO>?github=error&code=GITHUB_IN_USE`
+        - sessão ausente ou expirada (o access token dura 15 min): nada é vinculado e o navegador vai para
+          `<WEB_URL>/login?next=<RETORNO>?github=error&code=GITHUB_OAUTH_FAILED`, para o candidato entrar
+          de novo e ver a falha com a opção de tentar outra vez.
+
+        `state` ausente, ou diferente do cookie, conta como falha do OAuth (GH-03): redireciona com
+        `GITHUB_OAUTH_FAILED` e não vincula nada. Por isso `state` e `code` são opcionais no schema: o
+        callback não responde 400, para o navegador nunca ficar numa tela JSON. A query de retorno nunca
+        repete `state`, `code` nem token.
       parameters:
         - name: code
           in: query
           schema: { type: string }
         - name: state
           in: query
-          required: true
+          description: Anti-CSRF devolvido pelo GitHub; deve ser igual ao cookie, senão vale como falha
           schema: { type: string }
         - name: error
           in: query
@@ -510,8 +525,6 @@ paths:
           headers:
             Location:
               schema: { type: string, format: uri }
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
 
   # ---------------------------------------------------------------- me / config
   /v1/me:
@@ -779,6 +792,22 @@ paths:
           $ref: '#/components/responses/NoActiveAttempt'
         '409':
           $ref: '#/components/responses/InvalidTransition'
+        '503':
+          description: |
+            O banco de questões da trilha tem menos questões ativas que o mínimo para sortear a
+            teoria (`SERVICE_UNAVAILABLE`). Nada muda; tentar de novo só funciona depois que o
+            conteúdo da trilha for publicado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                trilha-sem-questoes:
+                  value:
+                    type: about:blank
+                    title: Trilha sem questões suficientes
+                    status: 503
+                    code: SERVICE_UNAVAILABLE
 
   /v1/attempts/current/theory:
     get:
@@ -944,7 +973,24 @@ paths:
       description: |
         `lastPush.pipeline` é **só informativo** (o que o último push está passando). A decisão
         de cada etapa vem do envio (`POST .../steps/{n}/submit`), avaliado pela API do GitHub
-        (CHAL-12).
+        (CHAL-12). O dado é gravado a cada `workflow_run` (lido da API do GitHub, nunca do payload do
+        webhook) e vale desde o push, antes de qualquer envio; sem esse dado (webhook apagado, run
+        ainda não visto), cai no que os envios do SHA mostram, ou `null`.
+
+        **Tentativa pausada (ATT-09, ATT-10).** Com a tentativa em `PAUSED`, `paused` vem
+        preenchido (mesmo formato de `GET /v1/me` → `activeAttempt.paused`) e `pausedFrom` diz de
+        que estado ela saiu: só estados assíncronos pausam (ATT-08), então no desafio é `ANALYZING` (teto de custo da análise) ou, com a pausa vinda de etapas posteriores, `DEFENSE`/`EVALUATING`. `CHALLENGE` não é pausável pela máquina de estados; a API trata o caso de forma defensiva (sem execução: `NOT_STARTED` com `paused`). `status` **não** muda: segue o do
+        desafio (`CLOSED` quando a pausa veio da análise; `PASSED`/`FAILED` quando veio da defesa ou da avaliação), então o cliente deve
+        olhar `paused` antes de oferecer ações. Pausado, `deadlineAt` é `null` e os envios e o
+        `finish` respondem `409 ATTEMPT_PAUSED`. `paused = null` fora da pausa.
+
+        **Fim das etapas.** `currentStep` fica em `3` depois de a etapa 3 ser concluída (não existe
+        etapa 4): todas as etapas vêm `DONE` e o desafio segue `IN_PROGRESS` até o candidato
+        finalizar ou o prazo vencer. `currentStep` é `null` quando o desafio não está em andamento.
+
+        **409 `STAGE_NOT_AVAILABLE`.** Só quando ainda não existe desafio e a tentativa não está na
+        etapa do desafio (ex.: ainda na teoria); `details.status` traz o estado da tentativa. Na
+        etapa do desafio, sem execução iniciada, responde `200` com `status = NOT_STARTED`.
       responses:
         '200':
           description: Estado do desafio
@@ -967,6 +1013,8 @@ paths:
                     steps: []
                     lastPush: null
                     closed: null
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T14:32:00Z'
                 desafio-criando-repo:
                   value:
@@ -982,6 +1030,8 @@ paths:
                     steps: []
                     lastPush: null
                     closed: null
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T14:35:40Z'
                 desafio-erro-repo:
                   value:
@@ -999,6 +1049,8 @@ paths:
                     steps: []
                     lastPush: null
                     closed: null
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T14:35:55Z'
                 code-challenge:
                   $ref: '#/components/examples/challenge-code-challenge'
@@ -1049,6 +1101,8 @@ paths:
                       - *challenge-step-3-locked
                     lastPush: *last-push-4-de-7
                     closed: null
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T14:43:20Z'
                 pipeline-nao-encontrado:
                   value:
@@ -1090,8 +1144,11 @@ paths:
                       afterDeadline: false
                       pipeline: { status: NOT_FOUND, steps: [] }
                     closed: null
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T15:00:05Z'
                 desafio-refazer:
+                  summary: 1ª reprovação; `start` cria um novo repositório (CHAL-19). A etapa 2 segue `IN_PROGRESS` mesmo com o desafio fechado
                   value:
                     status: RETRY_AVAILABLE
                     tryNumber: 1
@@ -1114,7 +1171,11 @@ paths:
                         testsTotal: null
                         lastSubmission: null
                       - *challenge-step-3-locked
-                    lastPush: null
+                    lastPush:
+                      sha: e81b04d7c6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1
+                      receivedAt: '2026-12-12T14:41:07Z'
+                      afterDeadline: false
+                      pipeline: null
                     closed:
                       reason: FINISHED
                       closedAt: '2026-12-12T15:05:00Z'
@@ -1123,6 +1184,8 @@ paths:
                       stepsDone: 1
                       testsScore: 20
                       ignoredPushes: []
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T15:10:00Z'
                 desafio-encerrado:
                   value:
@@ -1181,9 +1244,11 @@ paths:
                       testsScore: 40
                       ignoredPushes:
                         - { sha: 0b7e2c1d9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c, receivedAt: '2026-12-12T15:58:03Z' }
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T15:58:10Z'
                 desafio-reprovado:
-                  summary: 2ª reprovação no desafio; tentativa encerrada (ATT-07)
+                  summary: 2ª reprovação no desafio; tentativa encerrada (ATT-07). Depois do fechamento a etapa 2 segue `IN_PROGRESS` (`state` só depende de `stepsDone`) e `currentStep` é `null`
                   value:
                     status: FAILED
                     tryNumber: 2
@@ -1210,7 +1275,23 @@ paths:
                         testsTotal: null
                         lastSubmission: null
                       - *challenge-step-3-locked
-                    lastPush: null
+                    lastPush:
+                      sha: 51c0e9a4b1f2d3c4e5f6a7b8c9d0e1f2a3b4c5d6
+                      receivedAt: '2026-12-12T16:48:12Z'
+                      afterDeadline: false
+                      pipeline:
+                        status: COMPLETED
+                        steps:
+                          - step: 1
+                            passed: 6
+                            total: 6
+                            tests:
+                              - { name: test_retrieves_top_k, passed: true }
+                              - { name: test_filters_by_threshold, passed: true }
+                              - { name: test_empty_index, passed: true }
+                              - { name: test_seed_documents, passed: true }
+                              - { name: test_ranking_order, passed: true }
+                              - { name: test_chunk_ids, passed: true }
                     closed:
                       reason: DEADLINE
                       closedAt: '2026-12-12T17:20:00Z'
@@ -1219,7 +1300,82 @@ paths:
                       stepsDone: 1
                       testsScore: 20
                       ignoredPushes: []
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T17:31:00Z'
+                desafio-etapas-concluidas:
+                  summary: As 3 etapas concluídas e o desafio ainda aberto; `currentStep` fica em 3 (não existe etapa 4)
+                  value:
+                    status: IN_PROGRESS
+                    tryNumber: 1
+                    maxTries: 2
+                    githubLogin: anaribeiro
+                    repo: *challenge-repo
+                    variant: 7f3k
+                    deadlineAt: '2026-12-12T15:36:00Z'
+                    provisionError: null
+                    currentStep: 3
+                    steps:
+                      - *challenge-step-1-done
+                      - number: 2
+                        title: Resposta com citações
+                        instructions: Gere a resposta a partir dos trechos recuperados, citando o id de cada trecho.
+                        allowedFiles: [src/answer.py, src/schema.py, tests/test_mine_*.py]
+                        state: DONE
+                        acceptedSha: 8d24f31c0e9a4b1f2d3c4e5f6a7b8c9d0e1f2a3b
+                        testsPassed: 7
+                        testsTotal: 7
+                        lastSubmission: null
+                      - number: 3
+                        title: Recusa e nova tentativa
+                        instructions: Recuse quando não houver trecho acima do limiar e repita a geração quando o JSON vier inválido.
+                        allowedFiles: [src/answer.py, src/guard.py, tests/test_mine_*.py]
+                        state: DONE
+                        acceptedSha: 3c9e1f7a5b2d4e6f8a0b1c2d3e4f5a6b7c8d9e0f
+                        testsPassed: 5
+                        testsTotal: 5
+                        lastSubmission: null
+                    lastPush: null
+                    closed: null
+                    pausedFrom: null
+                    paused: null
+                    serverTime: '2026-12-12T15:30:00Z'
+                desafio-encerrado-pausado:
+                  summary: A análise do código estourou o teto de custo de IA e a tentativa foi pausada. `status` segue `CLOSED`; sem `paused` o cliente ficaria esperando a análise para sempre
+                  value:
+                    status: CLOSED
+                    tryNumber: 1
+                    maxTries: 2
+                    githubLogin: anaribeiro
+                    repo: *challenge-repo
+                    variant: 7f3k
+                    deadlineAt: null
+                    provisionError: null
+                    currentStep: null
+                    steps:
+                      - *challenge-step-1-done
+                      - number: 2
+                        title: Resposta com citações
+                        instructions: Gere a resposta a partir dos trechos recuperados, citando o id de cada trecho.
+                        allowedFiles: [src/answer.py, src/schema.py, tests/test_mine_*.py]
+                        state: IN_PROGRESS
+                        acceptedSha: null
+                        testsPassed: null
+                        testsTotal: null
+                        lastSubmission: null
+                      - *challenge-step-3-locked
+                    lastPush: null
+                    closed:
+                      reason: FINISHED
+                      closedAt: '2026-12-12T15:05:00Z'
+                      finalSha: 51c0e9a4b1f2d3c4e5f6a7b8c9d0e1f2a3b4c5d6
+                      lastPushInTimeAt: '2026-12-12T14:41:07Z'
+                      stepsDone: 1
+                      testsScore: 20
+                      ignoredPushes: []
+                    pausedFrom: ANALYZING
+                    paused: { since: '2026-12-12T15:06:00Z', frozenRemainingSeconds: null }
+                    serverTime: '2026-12-12T15:20:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -1273,6 +1429,8 @@ paths:
                     steps: []
                     lastPush: null
                     closed: null
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T14:35:40Z'
         '400':
           $ref: '#/components/responses/ValidationFailed'
@@ -1325,6 +1483,8 @@ paths:
                     steps: []
                     lastPush: null
                     closed: null
+                    pausedFrom: null
+                    paused: null
                     serverTime: '2026-12-12T14:36:20Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -1387,6 +1547,19 @@ paths:
                     status: 409
                     code: STEP_NOT_CURRENT
                     details: { currentStep: 2 }
+        '503':
+          description: Sem push registrado e o GitHub não respondeu ao buscar o SHA da branch padrão (CHAL-21); nada foi gasto
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                github-indisponivel:
+                  value:
+                    type: about:blank
+                    title: GitHub indisponível
+                    status: 503
+                    code: SERVICE_UNAVAILABLE
 
   /v1/attempts/current/challenge/finish:
     post:
@@ -1416,6 +1589,27 @@ paths:
       tags: [analysis]
       operationId: getAnalysis
       summary: Andamento e resultado da revisão do código (REV-01..06)
+      description: |
+        Descreve a **análise**, não a tentativa: `status` diz se a revisão está rodando (`RUNNING`), pausada
+        (`PAUSED`) ou decidida (`DONE`). O estado da tentativa vem em `attemptStatus` e `pausedFrom`, para o web
+        saber para onde ir.
+
+        - `RUNNING`: `attemptStatus = ANALYZING`.
+        - `PAUSED`: só quando a pausa veio da própria análise (`attemptStatus = PAUSED` e
+          `pausedFrom = ANALYZING`, REV-06, ATT-10). Uma pausa que veio de outra etapa não pausa a análise.
+        - `DONE`: a revisão da **última tentativa do desafio fechada** está decidida e `result` traz as notas. Segue
+          `DONE` enquanto a tentativa avança: `attemptStatus` pode ser `DEFENSE`, `EVALUATING`, `APPROVED`, `FAILED`
+          ou `PAUSED` (com `pausedFrom` de outra etapa). `result.outcome` fala só da etapa do desafio
+          (`ADVANCED` continua assim mesmo que a tentativa reprove depois, na defesa ou no resultado final).
+        - Depois que o desafio volta para `CHALLENGE` (nota abaixo de 60 na 1ª tentativa, ATT-06), a rota segue
+          respondendo `DONE` com o resultado da tentativa que acabou de ser reprovada (`outcome = RETRY_AVAILABLE`) e
+          `attemptStatus = CHALLENGE`, até a nova tentativa fechar: aí passa a `RUNNING` com o `finalSha` novo.
+        - `startedAt` é o instante em que o desafio foi fechado, e é quando a análise começa (o fechamento enfileira a
+          análise, REV-01). Não muda quando a análise termina.
+
+        `409 STAGE_NOT_AVAILABLE` enquanto nenhuma tentativa do desafio foi fechada. Se a revisão gravada está em
+        formato inválido, a rota responde `500 DATA_CORRUPTED` (e registra o erro no servidor, sem o conteúdo): é dado
+        corrompido, não indisponibilidade, e tentar de novo não resolve.
       responses:
         '200':
           description: Estado da análise
@@ -1427,12 +1621,17 @@ paths:
                 analisando-codigo:
                   value:
                     status: RUNNING
+                    attemptStatus: ANALYZING
+                    pausedFrom: null
                     finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f
                     startedAt: '2026-12-12T15:34:00Z'
                     result: null
                 analise-concluida:
+                  summary: Nota do desafio 60 ou mais; a tentativa segue para a defesa (REV-04). Segue assim durante a defesa
                   value:
                     status: DONE
+                    attemptStatus: DEFENSE
+                    pausedFrom: null
                     finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f
                     startedAt: '2026-12-12T15:34:00Z'
                     result:
@@ -1443,9 +1642,11 @@ paths:
                       outcome: ADVANCED
                       review: *review-summary
                 analise-reprovada:
-                  summary: Nota do desafio abaixo de 60; o candidato pode refazer (ATT-06)
+                  summary: Nota do desafio abaixo de 60; a tentativa voltou para o desafio e o candidato pode refazer (ATT-06)
                   value:
                     status: DONE
+                    attemptStatus: CHALLENGE
+                    pausedFrom: null
                     finalSha: 51c0e9a4b1f2d3c4e5f6a7b8c9d0e1f2a3b4c5d6
                     startedAt: '2026-12-12T15:34:00Z'
                     result:
@@ -1456,11 +1657,29 @@ paths:
                       outcome: RETRY_AVAILABLE
                       review: *review-summary
                 analise-pausada:
+                  summary: A pausa veio da própria análise (REV-06)
                   value:
                     status: PAUSED
+                    attemptStatus: PAUSED
+                    pausedFrom: ANALYZING
                     finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f
                     startedAt: '2026-12-12T15:34:00Z'
                     result: null
+                analise-concluida-defesa-pausada:
+                  summary: Análise decidida; a pausa veio da defesa, então `status` segue `DONE`
+                  value:
+                    status: DONE
+                    attemptStatus: PAUSED
+                    pausedFrom: DEFENSE
+                    finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f
+                    startedAt: '2026-12-12T15:34:00Z'
+                    result:
+                      testsScore: 60
+                      reviewScore: 18
+                      challengeScore: 78
+                      passed: true
+                      outcome: ADVANCED
+                      review: *review-summary
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -1477,6 +1696,23 @@ paths:
       description: |
         Aplica os vencimentos antes de responder (DEF-02, DEF-06). Enquanto a IA gera a próxima
         pergunta, `current` é `null` e `generatingQuestion` é `true`.
+
+        **Pausa (ATT-09, ATT-10).** Com a tentativa em `PAUSED` a rota segue respondendo `200` com a conversa e o
+        `status` da sessão, e `paused` traz `since`, o tempo congelado e `pausedFrom` (`DEFENSE` ou `EVALUATING`);
+        fora da pausa, `paused` é `null`. Foi escolhido um campo, e não um `409 ATTEMPT_PAUSED`, para o web continuar
+        mostrando as respostas já dadas durante a pausa e não precisar de uma segunda chamada (`GET /v1/me`) a cada
+        polling. As ações (`start`, `answer`) continuam recusando com `409 ATTEMPT_PAUSED`. Se a pausa veio de antes
+        da defesa (`pausedFrom = ANALYZING`), ainda não há sessão e a resposta é `409 STAGE_NOT_AVAILABLE`.
+        Pausada, `current.deadlineAt` vem `null`, como os demais prazos da etapa: o tempo congelado está em
+        `paused.frozenRemainingSeconds`.
+
+        **Tentativas e resultado.** `tryNumber` conta as tentativas da defesa **já usadas**, e não a numeração da
+        sessão em curso: `0` em `AWAITING_START` (a 1ª ainda não começou) e `1` em `RETRY_AVAILABLE` (a 1ª foi usada;
+        a 2ª só conta quando o candidato clica em iniciar, e a defesa fica em `RETRY_AVAILABLE` até esse clique).
+        `result` é o da última tentativa encerrada: em `RETRY_AVAILABLE` traz a nota da 1ª. Vem `null` quando não
+        há nota para mostrar, e hoje isso acontece em dois casos que `missedStartDeadline` separa:
+        antes de qualquer tentativa encerrada (`missedStartDeadline = false`) e quando a tentativa encerrada foi perdida
+        por prazo, sem ter começado (`missedStartDeadline = true`, DEF-02, sem avaliação e sem nota).
       responses:
         '200':
           description: Estado da defesa
@@ -1499,9 +1735,33 @@ paths:
                     generatingQuestion: false
                     rubric: *defense-rubric
                     result: null
+                    missedStartDeadline: false
+                    paused: null
                     serverTime: '2026-12-12T15:35:20Z'
                 defesa:
                   $ref: '#/components/examples/defense-defesa'
+                defesa-pausada-respondendo:
+                  summary: Tentativa pausada com uma pergunta aberta (ATT-10); o prazo vem `null` e o tempo congelado está em `paused.frozenRemainingSeconds`
+                  value:
+                    status: IN_PROGRESS
+                    tryNumber: 1
+                    maxTries: 2
+                    unlockedAt: '2026-12-12T15:35:10Z'
+                    startDeadlineAt: '2026-12-13T15:35:10Z'
+                    startedAt: '2026-12-12T15:36:00Z'
+                    totalQuestions: 6
+                    turns: *defense-turns-6
+                    current:
+                      index: 3
+                      question: Seu retriever descarta trechos com score abaixo de 0,72. O que acontece com perguntas muito curtas, como “reembolso?”, e como você calibraria esse valor?
+                      anchor: { path: src/retriever.py, startLine: 40, endLine: 43 }
+                      deadlineAt: null
+                    generatingQuestion: false
+                    rubric: *defense-rubric
+                    result: null
+                    missedStartDeadline: false
+                    paused: { since: '2026-12-12T15:41:00Z', frozenRemainingSeconds: 180, pausedFrom: DEFENSE }
+                    serverTime: '2026-12-12T15:41:00Z'
                 avaliando-defesa:
                   value:
                     status: EVALUATING
@@ -1516,6 +1776,8 @@ paths:
                     generatingQuestion: false
                     rubric: *defense-rubric
                     result: null
+                    missedStartDeadline: false
+                    paused: null
                     serverTime: '2026-12-12T15:41:30Z'
                 defesa-concluida:
                   value:
@@ -1531,6 +1793,8 @@ paths:
                     generatingQuestion: false
                     rubric: *defense-rubric
                     result: { score: 86, passed: true, outcome: ADVANCED }
+                    missedStartDeadline: false
+                    paused: null
                     serverTime: '2026-12-12T15:42:00Z'
                 defesa-refazer:
                   summary: 1ª defesa abaixo de 60; nova janela para iniciar (ATT-06, DEF-14)
@@ -1547,7 +1811,63 @@ paths:
                     generatingQuestion: false
                     rubric: *defense-rubric
                     result: { score: 52, passed: false, outcome: RETRY_AVAILABLE }
+                    missedStartDeadline: false
+                    paused: null
                     serverTime: '2026-12-12T15:42:30Z'
+                defesa-prazo-perdido:
+                  summary: A janela de 24 h da 1ª defesa venceu sem iniciar; nova janela, sem nota (DEF-02, DEF-14)
+                  value:
+                    status: RETRY_AVAILABLE
+                    tryNumber: 1
+                    maxTries: 2
+                    unlockedAt: '2026-12-13T15:35:10Z'
+                    startDeadlineAt: '2026-12-14T15:35:10Z'
+                    startedAt: null
+                    totalQuestions: 6
+                    turns: []
+                    current: null
+                    generatingQuestion: false
+                    rubric: *defense-rubric
+                    result: null
+                    missedStartDeadline: true
+                    paused: null
+                    serverTime: '2026-12-13T15:36:00Z'
+                defesa-reprovada-por-prazo:
+                  summary: A janela da 2ª defesa também venceu sem iniciar; tentativa encerrada, sem nota (DEF-02, ATT-07)
+                  value:
+                    status: FAILED
+                    tryNumber: 2
+                    maxTries: 2
+                    unlockedAt: '2026-12-13T15:35:10Z'
+                    startDeadlineAt: '2026-12-14T15:35:10Z'
+                    startedAt: null
+                    totalQuestions: 6
+                    turns: []
+                    current: null
+                    generatingQuestion: false
+                    rubric: *defense-rubric
+                    result: null
+                    missedStartDeadline: true
+                    paused: null
+                    serverTime: '2026-12-14T15:36:00Z'
+                defesa-pausada:
+                  summary: Tentativa pausada durante a avaliação (REV-06, ATT-10); `status` segue o da sessão
+                  value:
+                    status: EVALUATING
+                    tryNumber: 1
+                    maxTries: 2
+                    unlockedAt: '2026-12-12T15:35:10Z'
+                    startDeadlineAt: '2026-12-13T15:35:10Z'
+                    startedAt: '2026-12-12T15:36:00Z'
+                    totalQuestions: 6
+                    turns: *defense-turns-6
+                    current: null
+                    generatingQuestion: false
+                    rubric: *defense-rubric
+                    result: null
+                    missedStartDeadline: false
+                    paused: { since: '2026-12-12T15:42:00Z', frozenRemainingSeconds: null, pausedFrom: EVALUATING }
+                    serverTime: '2026-12-12T15:50:00Z'
                 defesa-reprovada:
                   summary: 2ª defesa abaixo de 60; tentativa encerrada (ATT-07)
                   value:
@@ -1563,6 +1883,8 @@ paths:
                     generatingQuestion: false
                     rubric: *defense-rubric
                     result: { score: 48, passed: false, outcome: ATTEMPT_FAILED }
+                    missedStartDeadline: false
+                    paused: null
                     serverTime: '2026-12-12T16:17:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -1602,6 +1924,8 @@ paths:
                     generatingQuestion: true
                     rubric: *defense-rubric
                     result: null
+                    missedStartDeadline: false
+                    paused: null
                     serverTime: '2026-12-12T15:36:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -1652,6 +1976,8 @@ paths:
                     generatingQuestion: false
                     rubric: *defense-rubric
                     result: null
+                    missedStartDeadline: false
+                    paused: null
                     serverTime: '2026-12-12T15:41:25Z'
         '400':
           $ref: '#/components/responses/ValidationFailed'
@@ -1680,7 +2006,15 @@ paths:
       tags: [results]
       operationId: getResult
       summary: Resultado consolidado (RES-01..04)
-      description: Para a tentativa ativa ou a última encerrada. `status = PENDING` enquanto não há resultado.
+      description: |
+        Para a tentativa ativa ou a última encerrada. `status = PENDING` enquanto a tentativa não terminou (`APPROVED`
+        ou `FAILED`), em **qualquer** etapa: teoria, desafio, análise, defesa, avaliação ou pausa. `PENDING` sozinho não
+        diz "calculando": `attemptStatus` (e `pausedFrom`, em `PAUSED`) diz onde a tentativa está, e o web decide
+        entre mostrar "calculando" (só em `EVALUATING`, quando o resultado final está sendo calculado, RES-01) e levar
+        o candidato para a etapa em curso. Os campos de notas trazem o que já existe, com `null` no resto.
+
+        Se a revisão do código gravada está em formato inválido, a rota responde `500 DATA_CORRUPTED` (e registra o
+        erro no servidor, sem o conteúdo): é dado corrompido, não indisponibilidade, e tentar de novo não resolve.
       responses:
         '200':
           description: Resultado
@@ -1694,6 +2028,8 @@ paths:
                     attemptId: 7d1c2a4e-5b6f-4c3d-9e8a-1f2b3c4d5e6f
                     track: AI_ENGINEER
                     status: APPROVED
+                    attemptStatus: APPROVED
+                    pausedFrom: null
                     failureReason: null
                     failedStage: null
                     stages:
@@ -1706,11 +2042,33 @@ paths:
                     defense: *defense-evaluation
                     cooldownUntil: null
                     certificate: *certificate-summary
+                resultado-em-andamento:
+                  summary: Tentativa ainda na defesa; não há resultado (`PENDING`), e `attemptStatus` diz onde ela está
+                  value:
+                    attemptId: 7d1c2a4e-5b6f-4c3d-9e8a-1f2b3c4d5e6f
+                    track: AI_ENGINEER
+                    status: PENDING
+                    attemptStatus: DEFENSE
+                    pausedFrom: null
+                    failureReason: null
+                    failedStage: null
+                    stages:
+                      - { stage: THEORY, score: 87, weight: 0.2, points: 17.4 }
+                      - { stage: CHALLENGE, score: 78, weight: 0.4, points: 31.2 }
+                      - { stage: DEFENSE, score: null, weight: 0.4, points: null }
+                    finalScore: null
+                    thresholds: { stageMinimum: 60, finalMinimum: 70 }
+                    review: *review-summary
+                    defense: null
+                    cooldownUntil: null
+                    certificate: null
                 resultado-reprovado:
                   value:
                     attemptId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     track: AI_ENGINEER
                     status: FAILED
+                    attemptStatus: FAILED
+                    pausedFrom: null
                     failureReason: FINAL_BELOW_MINIMUM
                     failedStage: null
                     stages:
@@ -1728,6 +2086,8 @@ paths:
                     attemptId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     track: FULL_STACK
                     status: FAILED
+                    attemptStatus: FAILED
+                    pausedFrom: null
                     failureReason: STAGE_FAILED_TWICE
                     failedStage: THEORY
                     stages:
@@ -1751,9 +2111,16 @@ paths:
       tags: [certificates]
       operationId: getMyCertificate
       summary: Certificado do usuário (CERT-01, CERT-04)
+      description: |
+        Certificado mais recente do usuário logado; só o dono (admin não tem rota própria). O `status` segue a
+        precedência da verificação pública: revogado vence expirado, que vence válido. Sem certificado, 404
+        `CERTIFICATE_NOT_FOUND` (o web mostra o estado vazio). Tem dados pessoais: `Cache-Control: private, no-store`.
       responses:
         '200':
           description: Certificado
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
           content:
             application/json:
               schema:
@@ -1773,6 +2140,36 @@ paths:
                     finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f
                     verifyUrl: https://skillproof.example/verify/SKP-7F3K-Q9DM
                     pdfUrl: /v1/certificates/SKP-7F3K-Q9DM/pdf
+                certificado-revogado:
+                  summary: Certificado revogado por um admin (status REVOKED)
+                  value:
+                    code: SKP-7F3K-Q9DM
+                    track: AI_ENGINEER
+                    name: Ana Ribeiro
+                    status: REVOKED
+                    issuedAt: '2026-12-12T15:44:00Z'
+                    expiresAt: '2028-12-12T15:44:00Z'
+                    finalScore: 83
+                    stageScores: { theory: 87, challenge: 78, defense: 86 }
+                    repoUrl: https://github.com/anaribeiro/skillproof-ai-engineer-7f3k
+                    finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f
+                    verifyUrl: https://skillproof.example/verify/SKP-7F3K-Q9DM
+                    pdfUrl: /v1/certificates/SKP-7F3K-Q9DM/pdf
+                certificado-expirado:
+                  summary: Certificado passou da validade de 2 anos (status EXPIRED)
+                  value:
+                    code: SKP-7F3K-Q9DM
+                    track: AI_ENGINEER
+                    name: Ana Ribeiro
+                    status: EXPIRED
+                    issuedAt: '2024-12-12T15:44:00Z'
+                    expiresAt: '2026-12-12T15:44:00Z'
+                    finalScore: 83
+                    stageScores: { theory: 87, challenge: 78, defense: 86 }
+                    repoUrl: https://github.com/anaribeiro/skillproof-ai-engineer-7f3k
+                    finalSha: a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f
+                    verifyUrl: https://skillproof.example/verify/SKP-7F3K-Q9DM
+                    pdfUrl: /v1/certificates/SKP-7F3K-Q9DM/pdf
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -1783,13 +2180,28 @@ paths:
       tags: [certificates]
       operationId: getCertificatePdf
       summary: PDF de uma página do certificado (CERT-04)
-      description: Só o dono do certificado ou um admin. Idioma pelo `Accept-Language`.
+      description: |
+        Só o dono do certificado ou um admin. Idioma pelo `Accept-Language`. Tem dados pessoais:
+        `Cache-Control: private, no-store`.
+
+        O PDF mostra o status do certificado, calculado pela mesma regra da verificação pública
+        (revogado vence expirado, que vence válido) sobre o payload assinado. Um certificado **revogado**
+        sai com o banner "REVOGADO" (em inglês, "REVOKED") no topo da página, sem esconder os dados nem o
+        QR code. Um certificado **expirado** sai como o válido: a data de "Válido até" já mostra a validade,
+        e o status completo fica na verificação pública. Se a assinatura do payload não confere, o PDF não
+        é gerado: a rota responde 500 (`SERVICE_UNAVAILABLE`), nunca um PDF com dado adulterado.
+
+        O texto usa a fonte Noto Sans (latim estendido, grego e cirílico). Caractere sem glifo na fonte
+        (por exemplo CJK e emoji) aparece como `?` no PDF; o payload assinado e o hash não mudam.
       parameters:
         - $ref: '#/components/parameters/CertificateCode'
         - $ref: '#/components/parameters/AcceptLanguage'
       responses:
         '200':
           description: PDF com nome, role, datas, notas, SHA final, código e QR code para `/verify/<código>`
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
           content:
             application/pdf:
               schema:
@@ -1835,7 +2247,9 @@ paths:
       description: |
         Sem login. A cada acesso a API recalcula o hash do payload e confere a assinatura.
         Nunca devolve questões da teoria (VER-10) nem sinais de integridade (VER-11).
-        Tudo vem do banco: a resposta não muda se o repositório for apagado (VER-13).
+        Tudo vem do banco: a resposta não muda se o repositório for apagado (VER-13). Se algum JSON
+        gravado das evidências (teoria, revisão, defesa) está em formato inválido, a página não cai: devolve
+        o cabeçalho com `evidence: null` e o erro vai para o log do servidor, só com ids.
       security: []
       parameters:
         - $ref: '#/components/parameters/CertificateCode'
@@ -1943,7 +2357,7 @@ paths:
                     pageSize: 20
                     total: 128
                     items:
-                      - { id: 7d1c2a4e-5b6f-4c3d-9e8a-1f2b3c4d5e6f, user: { id: 0f1e2d3c-4b5a-4968-8776-655443322110, name: Ana Ribeiro, email: ana@example.com }, track: AI_ENGINEER, status: APPROVED, finalScore: 83, signalCount: 3, updatedAt: '2026-12-12T15:44:00Z' }
+                      - { id: 7d1c2a4e-5b6f-4c3d-9e8a-1f2b3c4d5e6f, user: { id: 0f1e2d3c-4b5a-4968-8776-655443322110, name: Ana Ribeiro, email: ana@example.com }, track: AI_ENGINEER, status: APPROVED, finalScore: 83, signalCount: 6, updatedAt: '2026-12-12T15:44:00Z' }
                       - { id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d, user: { id: 1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b, name: Bruno Lima, email: bruno@example.com }, track: FULL_STACK, status: CHALLENGE, finalScore: null, signalCount: 0, updatedAt: '2026-12-12T15:30:00Z' }
                       - { id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e, user: { id: 2f3e4d5c-6b7a-4089-9bac-1d2e3f4a5b6c, name: Carla Souza, email: carla@example.com }, track: DATA_ENGINEER, status: PAUSED, finalScore: null, signalCount: 1, updatedAt: '2026-12-12T15:36:00Z' }
                       - { id: 3c4d5e6f-7a8b-4c9d-8e1f-2a3b4c5d6e7f, user: { id: 3f4e5d6c-7b8a-4190-8cbd-2e3f4a5b6c7d, name: Diego Alves, email: diego@example.com }, track: AI_ENGINEER, status: FAILED, finalScore: 65, signalCount: 0, updatedAt: '2026-12-12T14:02:00Z' }
@@ -2091,7 +2505,7 @@ paths:
       summary: Webhook do repositório do candidato (CHAL-08, CHAL-11)
       description: |
         Chamado pelo GitHub, não pelo web. Eventos `push` (grava SHA e horário do servidor) e
-        `workflow_run` (reavalia envios pendentes e atualiza `lastPush.pipeline`). A assinatura
+        `workflow_run` (reavalia envios pendentes e grava `lastPush.pipeline`, lido da API do GitHub). A assinatura
         HMAC usa o segredo próprio de cada repositório. Outros eventos são aceitos e ignorados.
       x-internal: true
       security: []
@@ -2129,6 +2543,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+              examples:
+                webhook-assinatura-invalida:
+                  $ref: '#/components/examples/problem-webhook-assinatura-invalida'
 
 components:
   securitySchemes:
@@ -2144,6 +2561,9 @@ components:
       description: Refresh token rotativo, cookie `httpOnly`, `Secure`, `SameSite=Lax`
 
   headers:
+    PrivateNoStore:
+      description: Resposta com dados pessoais do candidato (`private, no-store`)
+      schema: { type: string, const: 'private, no-store' }
     SetSessionCookies:
       description: Define `access_token` e `refresh_token` (`httpOnly; Secure; SameSite=Lax`)
       schema: { type: string }
@@ -2173,7 +2593,7 @@ components:
     AcceptLanguage:
       name: Accept-Language
       in: header
-      description: '`pt*` → Português; qualquer outro → Inglês'
+      description: 'Vale a tag de maior `q` (empate pela ordem; `q=0` é ignorado): `pt*` → Português; qualquer outro, ou ausente → Inglês'
       schema: { type: string, examples: [pt-BR, en-US] }
     Page:
       name: page
@@ -2327,6 +2747,7 @@ components:
 
     ErrorCode:
       type: string
+      description: '`DATA_CORRUPTED` (500): dado gravado pela API em formato inválido; não é falha passageira, então o web não deve oferecer "tentar de novo"'
       enum:
         - VALIDATION_FAILED
         - PASSWORD_TOO_SHORT
@@ -2352,6 +2773,7 @@ components:
         - TURN_INDEX_MISMATCH
         - CERTIFICATE_NOT_FOUND
         - ALREADY_REVOKED
+        - DATA_CORRUPTED
         - INVALID_WEBHOOK_SIGNATURE
         - SERVICE_UNAVAILABLE
 
@@ -2693,7 +3115,7 @@ components:
 
     ChallengeState:
       type: object
-      required: [status, tryNumber, maxTries, githubLogin, repo, variant, deadlineAt, provisionError, currentStep, steps, lastPush, closed, serverTime]
+      required: [status, tryNumber, maxTries, githubLogin, repo, variant, deadlineAt, provisionError, currentStep, steps, lastPush, closed, pausedFrom, paused, serverTime]
       properties:
         status:
           type: string
@@ -2729,7 +3151,13 @@ components:
                   type: string
                   description: Mensagem original do GitHub
             - type: 'null'
-        currentStep: { type: [integer, 'null'], minimum: 1, maximum: 3 }
+        currentStep:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 3
+          description: |
+            Etapa em andamento, só com `status = IN_PROGRESS` (senão `null`). Fica em `3` depois
+            de a etapa 3 ser concluída: não existe etapa 4, e todas as etapas vêm `DONE`.
         steps:
           type: array
           items:
@@ -2741,6 +3169,25 @@ components:
         closed:
           oneOf:
             - $ref: '#/components/schemas/ChallengeClosed'
+            - type: 'null'
+        pausedFrom:
+          description: Estado de onde a tentativa foi pausada (`ANALYZING`, `DEFENSE` ou `EVALUATING`; ATT-08); `null` fora da pausa. O `status` do desafio sai desse estado
+          oneOf:
+            - $ref: '#/components/schemas/AttemptStatus'
+            - type: 'null'
+        paused:
+          description: |
+            Presente quando a tentativa está em `PAUSED` (ATT-09, ATT-10); mesmo formato de
+            `AttemptSummary.paused`. `status` segue o do desafio: o cliente deve checar `paused`
+            antes de mostrar Enviar, Finalizar ou o aviso de análise em andamento.
+          oneOf:
+            - type: object
+              required: [since, frozenRemainingSeconds]
+              properties:
+                since: { type: string, format: date-time }
+                frozenRemainingSeconds:
+                  type: [integer, 'null']
+                  description: Tempo que restava no prazo ativo, congelado até a retomada
             - type: 'null'
         serverTime: { type: string, format: date-time }
 
@@ -2766,6 +3213,10 @@ components:
           items: { type: string }
         state:
           type: string
+          description: |
+            Depende só de quantas etapas foram concluídas, não de o desafio ter fechado: a etapa
+            seguinte à última concluída continua `IN_PROGRESS` depois do fechamento (prazo, Finalizar,
+            reprovação), e as demais `LOCKED`. Para saber se ainda dá para enviar, use `status` do desafio.
           enum: [LOCKED, IN_PROGRESS, DONE]
         acceptedSha:
           oneOf:
@@ -2810,6 +3261,12 @@ components:
       description: |
         Último push recebido pelo webhook. `pipeline` é **só informativo**: mostra o resultado
         do `grade.yml` desse SHA, lido no `workflow_run`. Nunca decide uma etapa (CHAL-12).
+
+        `pipeline.status`: `PENDING` (run na fila), `RUNNING` (em execução), `COMPLETED` (terminou e `steps`
+        traz os testes de cada etapa) e `NOT_FOUND` (não há resultado confiável para este SHA: sem run, ou o
+        run não é o `grade.yml` oficial, em runner hospedado, com o artefato do SHA e os testes da etapa;
+        `steps` vem vazio). Um run recusado ou fora do prazo vale `NOT_FOUND`, nunca `COMPLETED` com testes
+        reprovados, e isso não muda nenhuma nota. `null`: ainda não se sabe nada do pipeline deste SHA.
       required: [sha, receivedAt, afterDeadline, pipeline]
       properties:
         sha:
@@ -2870,17 +3327,32 @@ components:
     # ---------------------------------------------------------- analysis
     AnalysisState:
       type: object
-      required: [status, finalSha, startedAt, result]
+      description: Estado da análise da última tentativa do desafio fechada (veja `GET /v1/attempts/current/analysis`)
+      required: [status, attemptStatus, pausedFrom, finalSha, startedAt, result]
       properties:
         status:
           type: string
+          description: |
+            Estado da análise, não da tentativa. `DONE` vale enquanto a tentativa avança além da análise;
+            `PAUSED` só quando a pausa veio da própria análise.
           enum: [RUNNING, DONE, PAUSED]
+        attemptStatus:
+          $ref: '#/components/schemas/AttemptStatus'
+        pausedFrom:
+          description: Etapa de onde a tentativa foi pausada; `null` fora de `PAUSED`
+          oneOf:
+            - $ref: '#/components/schemas/AttemptStatus'
+            - type: 'null'
         finalSha:
           oneOf:
             - $ref: '#/components/schemas/Sha'
             - type: 'null'
-        startedAt: { type: string, format: date-time }
+        startedAt:
+          type: string
+          format: date-time
+          description: Quando o desafio foi fechado e a análise começou
         result:
+          description: Notas do desafio; `null` enquanto `status` não é `DONE`
           oneOf:
             - type: object
               required: [testsScore, reviewScore, challengeScore, passed, outcome, review]
@@ -2934,12 +3406,19 @@ components:
 
     DefenseState:
       type: object
-      required: [status, tryNumber, maxTries, unlockedAt, startDeadlineAt, startedAt, totalQuestions, turns, current, generatingQuestion, rubric, result, serverTime]
+      required: [status, tryNumber, maxTries, unlockedAt, startDeadlineAt, startedAt, totalQuestions, turns, current, generatingQuestion, rubric, result, missedStartDeadline, paused, serverTime]
       properties:
         status:
           type: string
+          description: Estado da sessão de defesa; não muda com a pausa da tentativa (veja `paused`)
           enum: [AWAITING_START, IN_PROGRESS, EVALUATING, PASSED, RETRY_AVAILABLE, FAILED]
-        tryNumber: { type: integer, minimum: 0, maximum: 2 }
+        tryNumber:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: |
+            Tentativas da defesa **já usadas** (não a numeração da sessão em curso): `0` em `AWAITING_START`, `1`
+            em `RETRY_AVAILABLE`, `1` ou `2` depois de iniciada. A 2ª tentativa só conta quando o candidato a inicia.
         maxTries: { type: integer, const: 2 }
         unlockedAt: { type: string, format: date-time }
         startDeadlineAt:
@@ -2971,6 +3450,9 @@ components:
               label: { type: string }
               weight: { type: number }
         result:
+          description: |
+            Nota da última tentativa **encerrada** (em `RETRY_AVAILABLE`, a da 1ª). `null` quando não há nota para
+            mostrar: ainda não houve tentativa encerrada, ou ela foi perdida por prazo (`missedStartDeadline`).
           oneOf:
             - type: object
               required: [score, passed, outcome]
@@ -2980,7 +3462,30 @@ components:
                 outcome:
                   $ref: '#/components/schemas/StageOutcome'
             - type: 'null'
+        missedStartDeadline:
+          type: boolean
+          description: |
+            `true` quando a última tentativa encerrada acabou porque a janela de 24 h para iniciar venceu (DEF-02):
+            não houve avaliação, então `result` é `null`. Em `RETRY_AVAILABLE` fala da 1ª tentativa; em `FAILED`, da
+            2ª. É `false` quando `result` tem nota e antes de qualquer tentativa encerrada.
+        paused:
+          description: Presente quando a tentativa está em `PAUSED` (ATT-09, ATT-10); `null` fora da pausa
+          oneOf:
+            - $ref: '#/components/schemas/PausedInfo'
+            - type: 'null'
         serverTime: { type: string, format: date-time }
+
+    PausedInfo:
+      type: object
+      description: Pausa da tentativa (ATT-09, ATT-10), no mesmo formato de `AttemptSummary.paused` mais a etapa de origem
+      required: [since, frozenRemainingSeconds, pausedFrom]
+      properties:
+        since: { type: string, format: date-time }
+        frozenRemainingSeconds:
+          type: [integer, 'null']
+          description: Tempo que restava no prazo ativo, congelado até a retomada
+        pausedFrom:
+          $ref: '#/components/schemas/AttemptStatus'
 
     DefenseQuestion:
       type: object
@@ -2991,9 +3496,13 @@ components:
         anchor:
           $ref: '#/components/schemas/CodeAnchor'
         deadlineAt:
-          type: string
+          type: [string, 'null']
           format: date-time
-          description: 4 min por resposta (DEF-05)
+          description: |
+            Prazo desta resposta (DEF-05): 4 min no modo normal e 60 s no demo (`GET /v1/config` →
+            `timing.defenseAnswerSeconds`). `null` com a tentativa em `PAUSED` (ATT-10): o prazo fica
+            congelado e o tempo que restava está em `GET /v1/me` → `activeAttempt.paused.frozenRemainingSeconds`.
+            A pergunta continua em `current`, só sem relógio; a resposta é recusada com `409 ATTEMPT_PAUSED`.
 
     DefenseTurn:
       type: object
@@ -3049,14 +3558,24 @@ components:
     # ---------------------------------------------------------- results
     ResultState:
       type: object
-      required: [attemptId, track, status, failureReason, failedStage, stages, finalScore, thresholds, review, defense, cooldownUntil, certificate]
+      required: [attemptId, track, status, attemptStatus, pausedFrom, failureReason, failedStage, stages, finalScore, thresholds, review, defense, cooldownUntil, certificate]
       properties:
         attemptId: { type: string, format: uuid }
         track:
           $ref: '#/components/schemas/Track'
         status:
           type: string
+          description: |
+            `PENDING` enquanto a tentativa não terminou, em qualquer etapa (veja `attemptStatus`);
+            `APPROVED` ou `FAILED` quando terminou (e então igual a `attemptStatus`).
           enum: [PENDING, APPROVED, FAILED]
+        attemptStatus:
+          $ref: '#/components/schemas/AttemptStatus'
+        pausedFrom:
+          description: Etapa de onde a tentativa foi pausada; `null` fora de `PAUSED`
+          oneOf:
+            - $ref: '#/components/schemas/AttemptStatus'
+            - type: 'null'
         failureReason:
           type: [string, 'null']
           description: |
@@ -3200,7 +3719,9 @@ components:
           description: |
             Evidências (VER-05..09). Presentes com `VALID` e `EXPIRED` (a nota e as evidências
             continuam públicas depois da validade). `null` com `REVOKED` e `INVALID_SIGNATURE`:
-            o web mostra só o cabeçalho com o status (telas 13-estados-21 e 23).
+            o web mostra só o cabeçalho com o status (telas 13-estados-21 e 23). Também `null`
+            quando a tentativa aprovada não tem as sessões completas (dado incompleto): a página
+            não cai e o admin recebe um log de erro.
           oneOf:
             - $ref: '#/components/schemas/VerificationEvidence'
             - type: 'null'
@@ -3283,7 +3804,12 @@ components:
         at: { type: string, format: date-time }
         data:
           type: [object, 'null']
-          description: 'Dados do evento: `score`, `step`, `sha`, `track`'
+          description: |
+            Dados do evento. Na verificação pública (VER-11) saem só estes campos, e só com valor simples:
+            `ATTEMPT_STARTED` e `CERT_ISSUED` → `track`; `THEORY_DONE` e `DEFENSE_DONE` → `score`;
+            `STEP_ACCEPTED` → `step`, `sha`; `CHALLENGE_CLOSED` → `reason` (`FINISHED` ou `DEADLINE`), `finalSha`,
+            `stepsDone`; `REPO_CREATED` → nenhum (`data: null`, o repositório está em `challenge.repoUrl`).
+            Nunca vão questões da teoria nem sinais de integridade. No detalhe do admin o `data` vem completo.
           additionalProperties: true
 
     # ---------------------------------------------------------- admin
@@ -3317,7 +3843,14 @@ components:
               status:
                 $ref: '#/components/schemas/AttemptStatus'
               finalScore: { type: [integer, 'null'] }
-              signalCount: { type: integer }
+              signalCount:
+                type: integer
+                minimum: 0
+                description: |
+                  Total de sinais de integridade registrados na tentativa, de todos os tipos e etapas (inclusive
+                  os gerados só pela API, como `CONCENTRATED_COMMIT`). É igual a `signals.items.length` do detalhe
+                  (`GET /v1/admin/attempts/{id}`) e não ao número de grupos de `signals.summary`. O filtro
+                  `hasSignals` separa `signalCount > 0` de `signalCount = 0`.
               updatedAt: { type: string, format: date-time }
         page: { type: integer }
         pageSize: { type: integer }
@@ -3603,6 +4136,8 @@ components:
             lastSubmission: null
         lastPush: *last-push-4-de-7
         closed: null
+        pausedFrom: null
+        paused: null
         serverTime: '2026-12-12T14:57:48Z'
     challenge-envio-recusado:
       summary: Envio da etapa 2 recusado por arquivos proibidos (06-envio-recusado)
@@ -3665,6 +4200,8 @@ components:
           afterDeadline: false
           pipeline: { status: RUNNING, steps: [] }
         closed: null
+        pausedFrom: null
+        paused: null
         serverTime: '2026-12-12T14:57:48Z'
     challenge-aguardando-pipeline:
       summary: Envio da etapa 2 aguardando o grade.yml (13-estados-11)
@@ -3727,11 +4264,13 @@ components:
           afterDeadline: false
           pipeline: { status: RUNNING, steps: [] }
         closed: null
+        pausedFrom: null
+        paused: null
         serverTime: '2026-12-12T15:20:10Z'
 
     # ---------------------------------------------------------- review / defense
     defense-defesa:
-      summary: Pergunta 3 de 6 com trecho citado e timer (07-defesa)
+      summary: Pergunta 3 de 6 com trecho citado e timer, no modo normal (4 min por resposta; no demo seriam 60 s) (07-defesa)
       value:
         status: IN_PROGRESS
         tryNumber: 1
@@ -3765,6 +4304,8 @@ components:
         generatingQuestion: false
         rubric: *defense-rubric
         result: null
+        missedStartDeadline: false
+        paused: null
         serverTime: '2026-12-12T15:40:00Z'
     # ---------------------------------------------------------- certificates / verification
     verification-valido:
@@ -3834,6 +4375,13 @@ components:
         status: 409
         code: INVALID_TRANSITION
         details: { status: CHALLENGE }
+    problem-webhook-assinatura-invalida:
+      summary: Assinatura HMAC do webhook não confere, ou repositório desconhecido (CHAL-08)
+      value:
+        type: about:blank
+        title: Assinatura do webhook inválida
+        status: 401
+        code: INVALID_WEBHOOK_SIGNATURE
     problem-tentativa-pausada:
       summary: Tentativa pausada por falha técnica (ATT-09)
       value:

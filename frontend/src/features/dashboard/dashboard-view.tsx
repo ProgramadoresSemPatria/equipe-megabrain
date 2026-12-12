@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import type { Schemas } from '@/lib/api/client';
+import { attemptRoute } from '@/lib/attempt-route';
 import { formatCountdown, useCountdown } from './use-countdown';
 
 type Me = Schemas['Me'];
@@ -16,18 +17,6 @@ const PRIMARY_BUTTON =
   'inline-flex h-12 items-center justify-center gap-2 rounded-control bg-purple px-6 text-small font-bold whitespace-nowrap text-white transition-opacity hover:opacity-90';
 const SECONDARY_BUTTON =
   'inline-flex h-12 items-center justify-center gap-2 rounded-control border border-card-border px-5 text-small font-bold whitespace-nowrap transition-colors hover:bg-option';
-
-/** Rota de cada etapa da tentativa (design.md, rotas do web). */
-const ATTEMPT_ROUTES: Record<Schemas['AttemptStatus'], string> = {
-  THEORY: '/attempt/theory',
-  CHALLENGE: '/attempt/challenge',
-  ANALYZING: '/attempt/analysis',
-  DEFENSE: '/attempt/defense',
-  EVALUATING: '/attempt/defense',
-  APPROVED: '/attempt/result',
-  FAILED: '/attempt/result',
-  PAUSED: '/attempt/analysis',
-};
 
 const STAGE_KEY = { THEORY: 'theory', CHALLENGE: 'challenge', DEFENSE: 'defense' } as const;
 
@@ -159,7 +148,7 @@ function ActiveCard({ me, attempt }: { me: Me; attempt: Attempt }) {
                 </span>
               </div>
             ) : null}
-            <Link href={ATTEMPT_ROUTES[attempt.status]} className={PRIMARY_BUTTON}>
+            <Link href={attemptRoute(attempt.status, attempt.pausedFrom)} className={PRIMARY_BUTTON}>
               {t(retry ? 'active.ctaRetry' : 'active.cta', { stage: stageLabel })}
             </Link>
           </div>
@@ -324,7 +313,7 @@ function PausedCard({ attempt }: { attempt: Attempt }) {
       <p className="max-w-2xl rounded-control border border-card-border bg-info p-4 text-small text-info-fg">
         {t('paused.notice')}
       </p>
-      <Link href={ATTEMPT_ROUTES[attempt.pausedFrom ?? 'ANALYZING']} className={SECONDARY_BUTTON}>
+      <Link href={attemptRoute(attempt.status, attempt.pausedFrom)} className={SECONDARY_BUTTON}>
         {t('paused.cta')}
       </Link>
     </section>

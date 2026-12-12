@@ -1,8 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { browserApi } from '@/lib/api/browser';
 import type { Schemas } from '@/lib/api/client';
 import { notifyError } from '@/lib/notify';
@@ -22,7 +23,10 @@ export function Theory() {
   const router = useRouter();
   const [state, setState] = useState<TheoryState | null>(null);
   const [failed, setFailed] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [pending, setPending] = useState(false);
+  // O StrictMode (dev) monta o efeito duas vezes; a ref sobrevive e evita repetir a carga e o POST de início.
+  const loadedOnMount = useRef(false);
 
   const start = useCallback(async (): Promise<boolean> => {
     try {
@@ -35,6 +39,11 @@ export function Theory() {
         router.replace(DASHBOARD_HREF);
         return true;
       }
+      if (response.status === 503) {
+        // Trilha sem questões suficientes: tentar de novo só resolve depois que o conteúdo for publicado.
+        setUnavailable(true);
+        return true;
+      }
     } catch {
       // cai no retorno abaixo
     }
@@ -43,6 +52,7 @@ export function Theory() {
 
   const load = useCallback(async () => {
     setFailed(false);
+    setUnavailable(false);
     try {
       const { data, response } = await browserApi().GET('/v1/attempts/current/theory');
       if (response.status === 404) {
@@ -66,7 +76,10 @@ export function Theory() {
   }, [router, start]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial dos dados da tela
+    if (loadedOnMount.current) {
+      return;
+    }
+    loadedOnMount.current = true;
     void load();
   }, [load]);
 
@@ -114,6 +127,29 @@ export function Theory() {
     });
 
   const redo = () => run(start);
+
+  if (unavailable) {
+    return (
+      <div role="alert" className="flex flex-col items-start gap-4 text-small text-fail">
+        {t('unavailable')}
+        <div className="flex gap-3">
+          <Link
+            href={DASHBOARD_HREF}
+            className="rounded-control bg-purple px-4 py-2 font-semibold text-fg hover:opacity-90"
+          >
+            {t('backToDashboard')}
+          </Link>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded-control border border-card-border px-4 py-2 font-semibold text-fg hover:bg-option"
+          >
+            {t('retry')}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (failed) {
     return (

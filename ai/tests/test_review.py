@@ -9,12 +9,14 @@ from copy import deepcopy
 from typing import Any
 
 import pytest
+from anthropic import transform_schema
+from pydantic import ValidationError
 
 from app.errors import ApiError
 from app.llm.claude import LLMUpstreamError
 from app.llm.client import LLMUsage
 from app.llm.fake import FakeLLM
-from app.review import MAX_REVIEW_TOKENS, ReviewRequest, review_code
+from app.review import CRITERIA_ORDER, MAX_REVIEW_TOKENS, ReviewRequest, review_code
 from tests.contract import load_contract
 
 MODEL = "claude-haiku-5-5"
@@ -40,6 +42,7 @@ def model_output(**changes: Any) -> dict[str, Any]:
         del criterion["maxScore"]
     for key in ("score", "omittedFiles", "usage"):
         del output[key]
+    output["criteria"] = {criterion.pop("id"): criterion for criterion in output["criteria"]}
     return {**output, **changes}
 
 
@@ -64,8 +67,8 @@ async def test_resposta_do_exemplo_do_contrato_sai_igual_ao_exemplo() -> None:
 
 async def test_nota_de_cada_criterio_e_limitada_a_10_e_o_total_e_somado_no_codigo() -> None:
     output = model_output()
-    output["criteria"][0]["score"] = 14  # o modelo passou do máximo
-    output["criteria"][1]["score"] = -3  # e abaixo do mínimo
+    output["criteria"]["CORRECTNESS"]["score"] = 14  # o modelo passou do máximo
+    output["criteria"]["DESIGN"]["score"] = -3  # e abaixo do mínimo
 
     response = await review_code(fake(output), review_request(), model=MODEL)
 
@@ -94,7 +97,7 @@ async def test_citacao_fora_dos_arquivos_enviados_e_saida_invalida(
     citation: dict[str, Any],
 ) -> None:
     output = model_output()
-    output["criteria"][0]["citations"] = [citation]
+    output["criteria"]["CORRECTNESS"]["citations"] = [citation]
 
     with pytest.raises(LLMUpstreamError) as error:
         await review_code(fake(output), review_request(), model=MODEL)
@@ -102,14 +105,34 @@ async def test_citacao_fora_dos_arquivos_enviados_e_saida_invalida(
     assert error.value.code == "LLM_INVALID_OUTPUT"
 
 
-async def test_faltando_um_dos_4_criterios_e_saida_invalida() -> None:
+async def test_o_schema_pedido_ao_claude_exige_os_4_criterios_uma_vez_cada() -> None:
+    llm = fake()
+
+    await review_code(llm, review_request(), model=MODEL)
+
+    schema = transform_schema(llm.calls[0].output_type)
+    criteria = schema["$defs"]["ModelCriteria"]
+    assert sorted(criteria["required"]) == sorted(CRITERIA_ORDER)
+    assert sorted(criteria["properties"]) == sorted(CRITERIA_ORDER)
+    assert criteria["additionalProperties"] is False
+
+
+async def test_o_schema_pedido_ao_claude_exige_citacao_e_ponto_de_investigacao() -> None:
+    llm = fake()
+
+    await review_code(llm, review_request(), model=MODEL)
+
+    schema = transform_schema(llm.calls[0].output_type)
+    assert schema["properties"]["investigationPoints"]["minItems"] == 1
+    assert schema["$defs"]["ModelCriterion"]["properties"]["citations"]["minItems"] == 1
+
+
+async def test_criterio_faltando_na_saida_do_modelo_e_recusado() -> None:
     output = model_output()
-    output["criteria"][3]["id"] = "DESIGN"  # DESIGN duas vezes, sem TRACK_SPECIFIC
+    del output["criteria"]["TRACK_SPECIFIC"]
 
-    with pytest.raises(LLMUpstreamError) as error:
+    with pytest.raises(ValidationError):
         await review_code(fake(output), review_request(), model=MODEL)
-
-    assert error.value.code == "LLM_INVALID_OUTPUT"
 
 
 # ----------------------------------------------------------------- REV-03
@@ -274,10 +297,9 @@ async def omitted_for(files: list[dict[str, str]], allowed: list[str]) -> tuple[
 
 def cites_keep() -> dict[str, Any]:
     cite = {"path": "keep.py", "startLine": 1, "endLine": 1}
-    criteria = [
-        {"id": cid, "score": 5, "justification": "ok", "citations": [cite]}
-        for cid in ("CORRECTNESS", "DESIGN", "READABILITY", "TRACK_SPECIFIC")
-    ]
+    criteria = {
+        cid: {"score": 5, "justification": "ok", "citations": [cite]} for cid in CRITERIA_ORDER
+    }
     return {
         "criteria": criteria,
         "summary": "ok",
@@ -312,6 +334,16 @@ async def test_acima_do_limite_saem_primeiro_os_arquivos_fora_de_allowed_paths()
     kept = llm.calls[0].request.context
     assert "vendor/grande.py" not in kept
     assert all(p in kept for p in ("src/ok.py", "vendor/pequeno.py", "src/outro.py"))
+
+
+async def test_teste_do_candidato_permitido_por_padrao_fica_e_o_nao_relacionado_sai() -> None:
+    # Só cabe um dos dois: o permitido por `tests/test_mine_*.py` fica, mesmo sendo o maior (#91).
+    files = [sized("tests/test_mine_busca.py", 40_000), sized("vendor/lib.py", 30_000)]
+
+    omitted, llm = await omitted_for(files, ["src/retriever.py", "tests/test_mine_*.py"])
+
+    assert omitted == ["vendor/lib.py"]
+    assert "tests/test_mine_busca.py" in llm.calls[0].request.context
 
 
 async def test_dentro_do_mesmo_grupo_saem_os_maiores_primeiro() -> None:

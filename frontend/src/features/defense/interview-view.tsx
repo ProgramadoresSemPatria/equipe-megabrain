@@ -20,17 +20,20 @@ const PERCENT = 100;
 interface InterviewViewProps {
   state: DefenseState;
   pending: boolean;
+  /** Tentativa pausada: a pergunta fica à vista, sem relógio e sem envio (a API responde 409). */
+  paused: boolean;
   onAnswer: (turnIndex: number, text: string) => void;
   onExpire: () => void;
 }
 
 function InterviewerAvatar() {
+  const t = useTranslations('Defense.interview');
   return (
     <span
       aria-hidden="true"
       className="flex size-9 shrink-0 items-center justify-center rounded-control bg-purple text-caption font-bold text-white"
     >
-      IA
+      {t('aiAvatar')}
     </span>
   );
 }
@@ -104,12 +107,14 @@ function AnswerBox({
   question,
   serverTime,
   pending,
+  paused,
   onAnswer,
   onExpire,
 }: {
   question: DefenseQuestion;
   serverTime: string;
   pending: boolean;
+  paused: boolean;
   onAnswer: (turnIndex: number, text: string) => void;
   onExpire: () => void;
 }) {
@@ -127,7 +132,7 @@ function AnswerBox({
     return () => clearTimeout(timer);
   }, [timeUp, onExpire]);
 
-  const canSend = text.trim().length > 0 && !timeUp && !pending;
+  const canSend = text.trim().length > 0 && !timeUp && !pending && !paused;
 
   return (
     <div className="border-t border-line p-5">
@@ -135,15 +140,18 @@ function AnswerBox({
         <label htmlFor="defense-answer" className="whitespace-nowrap">
           {t('answerLabel')}
         </label>
-        <span className="flex items-center gap-3 whitespace-nowrap">
-          {t('timeLabel')}
-          <span
-            role="timer"
-            className="rounded-card border border-warn-border bg-warn-bg px-3 py-1.5 font-title text-body font-bold text-warn tabular-nums"
-          >
-            {formatCountdown(seconds ?? 0)}
+        {/* Sem prazo (`deadlineAt` nulo na pausa) não há relógio: o tempo congelado está no aviso de pausa. */}
+        {seconds !== null ? (
+          <span className="flex items-center gap-3 whitespace-nowrap">
+            {t('timeLabel')}
+            <span
+              role="timer"
+              className="rounded-card border border-warn-border bg-warn-bg px-3 py-1.5 font-title text-body font-bold text-warn tabular-nums"
+            >
+              {formatCountdown(seconds)}
+            </span>
           </span>
-        </span>
+        ) : null}
       </div>
       <div className="flex items-end gap-3">
         <textarea
@@ -151,7 +159,7 @@ function AnswerBox({
           value={text}
           onChange={(event) => setText(event.target.value)}
           maxLength={ANSWER_MAX_LENGTH}
-          disabled={timeUp || pending}
+          disabled={timeUp || pending || paused}
           rows={4}
           className="min-h-28 flex-1 resize-y rounded-card border border-purple bg-bg p-4 text-small focus-visible:outline-2 focus-visible:outline-purple"
           {...answerProps}
@@ -177,7 +185,7 @@ function AnswerBox({
 }
 
 /** Conversa da defesa em andamento: histórico, pergunta atual e rubrica (DEF-03..07, DEF-13). */
-export function InterviewView({ state, pending, onAnswer, onExpire }: InterviewViewProps) {
+export function InterviewView({ state, pending, paused, onAnswer, onExpire }: InterviewViewProps) {
   const t = useTranslations('Defense');
   const question = state.current;
   const index = question?.index ?? state.turns.length + 1;
@@ -220,12 +228,12 @@ export function InterviewView({ state, pending, onAnswer, onExpire }: InterviewV
                   <AnchorView anchor={question.anchor} />
                 </div>
               </div>
-            ) : (
+            ) : paused ? null : (
               <p role="status" className="text-small text-fg-muted">
                 {t('interview.generating')}
               </p>
             )}
-            {question ? <p className="text-caption text-purple">● {t('interview.waiting')}</p> : null}
+            {question && !paused ? <p className="text-caption text-purple">● {t('interview.waiting')}</p> : null}
           </div>
           {question ? (
             <AnswerBox
@@ -234,6 +242,7 @@ export function InterviewView({ state, pending, onAnswer, onExpire }: InterviewV
               question={question}
               serverTime={state.serverTime}
               pending={pending}
+              paused={paused}
               onAnswer={onAnswer}
               onExpire={onExpire}
             />

@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends
 from pydantic import Field
 
+from app.allowed_paths import is_allowed
 from app.dependencies import get_llm, review_model
 from app.errors import ERROR_RESPONSES, ApiError
 from app.llm.claude import LLMUpstreamError
@@ -101,18 +102,39 @@ class ReviewResponse(CamelModel):
 
 
 class ModelCriterion(CamelModel):
-    id: ReviewCriterionId
     score: int
     justification: str
-    citations: list[LineRange]
+    citations: list[LineRange] = Field(min_length=1)
+
+
+class ModelCriteria(CamelModel):
+    """Um objeto com uma chave obrigatória por critério, e não uma lista.
+
+    Com uma lista, o structured output não impede critério faltando ou repetido, e o Haiku 5.5
+    errava isso em cerca de 10% das revisões no eval da T48. Com as chaves, a API garante os 4.
+    """
+
+    correctness: ModelCriterion = Field(alias="CORRECTNESS")
+    design: ModelCriterion = Field(alias="DESIGN")
+    readability: ModelCriterion = Field(alias="READABILITY")
+    track_specific: ModelCriterion = Field(alias="TRACK_SPECIFIC")
+
+    def by_id(self) -> dict[ReviewCriterionId, ModelCriterion]:
+        return {
+            "CORRECTNESS": self.correctness,
+            "DESIGN": self.design,
+            "READABILITY": self.readability,
+            "TRACK_SPECIFIC": self.track_specific,
+        }
 
 
 class ReviewOutput(CamelModel):
     """O que o Claude gera: sem `maxScore`, `score` total, `omittedFiles` nem `usage`."""
 
-    criteria: list[ModelCriterion]
+    criteria: ModelCriteria
     summary: str
-    investigation_points: list[InvestigationPoint]
+    # `minItems: 1` vai no schema e a API o garante; o prompt pede de 3 a 5 pontos.
+    investigation_points: list[InvestigationPoint] = Field(min_length=1)
 
 
 # -------------------------------------------------------------------- prompt
@@ -138,7 +160,8 @@ Rubrica: 4 critérios, de 0 a {MAX_CRITERION_SCORE} pontos cada, com o mesmo pes
 {levels}
 
 Como responder:
-- Dê uma nota inteira e uma justificativa para cada um dos 4 critérios, uma vez cada.
+- Dê uma nota inteira e uma justificativa para cada um dos 4 critérios, na chave do critério
+  em `criteria`.
 - Cada justificativa cita arquivo e linhas do código enviado (path, startLine, endLine). As linhas
   são as do arquivo, a partir de 1. Cite só arquivos e linhas que existem.
 - Escreva um resumo da revisão.
@@ -208,8 +231,9 @@ async def _fit_files(
         )
     )
     tokens = {file.path: count for file, count in zip(files, counts, strict=True)}
-    allowed = set(request.allowed_paths)
-    cut_order = sorted(files, key=lambda file: (file.path in allowed, -tokens[file.path]))
+    # `allowedPaths` traz globs, como `tests/test_mine_*.py`: lidos como no `backend` (#91).
+    allowed = {file.path: is_allowed(file.path, request.allowed_paths) for file in files}
+    cut_order = sorted(files, key=lambda file: (allowed[file.path], -tokens[file.path]))
 
     kept = list(files)
     omitted: list[str] = []
@@ -247,16 +271,10 @@ def _check_range(model: str, line_range: LineRange, lines_by_path: dict[str, int
 def _build_response(
     output: ReviewOutput, files: list[SourceFile], omitted: list[str], usage: Usage, model: str
 ) -> ReviewResponse:
-    by_id = {criterion.id: criterion for criterion in output.criteria}
-    if len(output.criteria) != len(CRITERIA_ORDER) or set(by_id) != set(CRITERIA_ORDER):
-        raise _invalid(model, "faltam critérios ou há critérios repetidos")
-    if not output.investigation_points:
-        raise _invalid(model, "sem pontos de investigação")
+    by_id = output.criteria.by_id()
 
     lines_by_path = {file.path: max(len(file.content.splitlines()), 1) for file in files}
-    for criterion in output.criteria:
-        if not criterion.citations:
-            raise _invalid(model, f"{criterion.id} sem citação")
+    for criterion in by_id.values():
         for citation in criterion.citations:
             _check_range(model, citation, lines_by_path)
     for point in output.investigation_points:

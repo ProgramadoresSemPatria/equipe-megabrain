@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
 import { PauseAttemptService } from '../src/jobs/pause-attempt.service';
+import { signupSession } from './support/helpers';
 
 describe('T29 leitura da tentativa pausada', () => {
   let app: INestApplication;
@@ -15,6 +16,7 @@ describe('T29 leitura da tentativa pausada', () => {
     await prisma.adminAlert.deleteMany();
     await prisma.defenseSession.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
   }
@@ -26,9 +28,7 @@ describe('T29 leitura da tentativa pausada', () => {
 
   beforeEach(async () => {
     await clean();
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = res.body.user.id;
   });

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
 import { PauseAttemptService } from '../src/jobs/pause-attempt.service';
+import { signupSession } from './support/helpers';
 
 describe('T60 retomar a tentativa pausada', () => {
   let app: INestApplication;
@@ -15,6 +16,7 @@ describe('T60 retomar a tentativa pausada', () => {
     await prisma.adminAlert.deleteMany();
     await prisma.defenseSession.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
   }
@@ -52,15 +54,16 @@ describe('T60 retomar a tentativa pausada', () => {
     await clean();
     // Um login só por papel: o limite de login por IP barra um por teste. O access token não
     // depende da linha do usuário, então continua valendo depois da limpeza do beforeEach.
-    await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
+    await signupSession(app, { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
     await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
     adminCookie = cookiesOf(await request(app.getHttpServer()).post('/v1/auth/login').send({ email: 'admin@example.com', password: 'correct-horse-9' }));
-    userCookie = cookiesOf(await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Comum', email: 'comum@example.com', password: 'correct-horse-9' }));
+    userCookie = cookiesOf(await signupSession(app, { name: 'Comum', email: 'comum@example.com', password: 'correct-horse-9' }));
   });
 
   beforeEach(async () => {
     await prisma.adminAlert.deleteMany();
     await prisma.defenseSession.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany({ where: { email: { notIn: ['admin@example.com', 'comum@example.com'] } } });
   });

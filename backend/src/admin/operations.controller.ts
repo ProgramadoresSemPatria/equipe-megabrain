@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { AdminGuard, JwtAuthGuard } from '../auth/guards';
 import { DomainError } from '../common/domain-error';
 import { ApiContract } from '../common/openapi-contract';
+import { SigningKeyService } from '../certificates/signing-key.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DefenseService } from '../defense/defense.service';
 import { AnalysisService } from '../review/analysis.service';
@@ -17,6 +18,7 @@ export class OperationsController {
     private readonly prisma: PrismaService,
     private readonly analysis: AnalysisService,
     private readonly defense: DefenseService,
+    private readonly keys: SigningKeyService,
   ) {}
 
   @Post('users/:id/reset-cooldown')
@@ -69,6 +71,6 @@ export class OperationsController {
     if (resumedTo === 'ANALYZING') await this.analysis.enqueue(id);
     if (resumedTo === 'DEFENSE' || resumedTo === 'EVALUATING') await this.defense.afterResume(id);
 
-    return loadAttemptDetail(this.prisma, id, now);
+    return loadAttemptDetail(this.prisma, this.keys, id, now);
   }
 }

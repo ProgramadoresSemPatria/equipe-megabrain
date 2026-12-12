@@ -41,6 +41,12 @@ RUBRIC: tuple[tuple[DefenseCriterionId, Literal[15, 20, 25], str], ...] = (
 )
 WEIGHTS = {criterion_id: weight for criterion_id, weight, _ in RUBRIC}
 
+# Justificativa de cada critério quando todas as respostas estão vazias: a nota é zero (#77).
+NO_ANSWERS_JUSTIFICATION: dict[Locale, str] = {
+    "pt": "Sem respostas: nota zero.",
+    "en": "No answers: score zero.",
+}
+
 
 # ------------------------------------------------------------------ contrato
 
@@ -88,16 +94,34 @@ class DefenseEvaluateResponse(CamelModel):
 
 
 class ModelCriterion(CamelModel):
-    id: DefenseCriterionId
     score: int
     justification: str
     quotes: list[Quote]
 
 
+class ModelCriteria(CamelModel):
+    """Uma chave obrigatória por critério, para a API garantir os 5 (como na revisão, T48)."""
+
+    code_understanding: ModelCriterion = Field(alias="CODE_UNDERSTANDING")
+    decision_justification: ModelCriterion = Field(alias="DECISION_JUSTIFICATION")
+    concept_mastery: ModelCriterion = Field(alias="CONCEPT_MASTERY")
+    problem_identification: ModelCriterion = Field(alias="PROBLEM_IDENTIFICATION")
+    improvement_proposals: ModelCriterion = Field(alias="IMPROVEMENT_PROPOSALS")
+
+    def by_id(self) -> dict[DefenseCriterionId, ModelCriterion]:
+        return {
+            "CODE_UNDERSTANDING": self.code_understanding,
+            "DECISION_JUSTIFICATION": self.decision_justification,
+            "CONCEPT_MASTERY": self.concept_mastery,
+            "PROBLEM_IDENTIFICATION": self.problem_identification,
+            "IMPROVEMENT_PROPOSALS": self.improvement_proposals,
+        }
+
+
 class EvaluateOutput(CamelModel):
     """O que o Claude gera: sem `maxScore`, `score` total nem `usage`."""
 
-    criteria: list[ModelCriterion]
+    criteria: ModelCriteria
     turn_assessments: list[TurnAssessment]
 
 
@@ -127,7 +151,8 @@ Rubrica: 5 critérios, com estes pesos (a nota máxima de cada critério é o se
 {criteria}
 
 Como responder:
-- Dê uma nota inteira e uma justificativa para cada um dos 5 critérios, uma vez cada.
+- Dê uma nota inteira e uma justificativa para cada um dos 5 critérios, na chave do critério \
+em `criteria`.
 - Cada critério traz trechos (quotes): cópias exatas, palavra por palavra, de partes das \
 respostas do candidato que sustentam a nota, com o número da pergunta (turnIndex). Nunca cite \
 o que o candidato não escreveu.
@@ -186,15 +211,13 @@ def _squash(text: str) -> str:
 def _build_response(
     output: EvaluateOutput, request: DefenseEvaluateRequest, usage: Usage, model: str
 ) -> DefenseEvaluateResponse:
-    by_id = {criterion.id: criterion for criterion in output.criteria}
-    if len(output.criteria) != len(RUBRIC) or set(by_id) != set(WEIGHTS):
-        raise _invalid(model, "faltam critérios ou há critérios repetidos")
+    by_id = output.criteria.by_id()
 
     answers = {turn.index: _squash(turn.answer) for turn in request.turns}
     has_content = any(answers.values())
-    for criterion in output.criteria:
+    for criterion_id, criterion in by_id.items():
         if has_content and not criterion.quotes:
-            raise _invalid(model, f"{criterion.id} sem trecho das respostas")
+            raise _invalid(model, f"{criterion_id} sem trecho das respostas")
         for quote in criterion.quotes:
             answer = answers.get(quote.turn_index)
             if answer is None:
@@ -206,16 +229,29 @@ def _build_response(
     if assessed != sorted(answers):
         raise _invalid(model, "é preciso uma avaliação por pergunta enviada")
 
-    criteria = [
-        DefenseCriterion(
-            id=criterion_id,
-            score=max(0, min(weight, by_id[criterion_id].score)),
-            max_score=weight,
-            justification=by_id[criterion_id].justification,
-            quotes=by_id[criterion_id].quotes,
-        )
-        for criterion_id, weight, _ in RUBRIC
-    ]
+    if not has_content:
+        # Sem nenhuma resposta não há o que avaliar: nota zero, diga o modelo o que disser (#77).
+        criteria = [
+            DefenseCriterion(
+                id=criterion_id,
+                score=0,
+                max_score=weight,
+                justification=NO_ANSWERS_JUSTIFICATION[request.locale],
+                quotes=[],
+            )
+            for criterion_id, weight, _ in RUBRIC
+        ]
+    else:
+        criteria = [
+            DefenseCriterion(
+                id=criterion_id,
+                score=max(0, min(weight, by_id[criterion_id].score)),
+                max_score=weight,
+                justification=by_id[criterion_id].justification,
+                quotes=by_id[criterion_id].quotes,
+            )
+            for criterion_id, weight, _ in RUBRIC
+        ]
     return DefenseEvaluateResponse(
         criteria=criteria,
         score=sum(criterion.score for criterion in criteria),

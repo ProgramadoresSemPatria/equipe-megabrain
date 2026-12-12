@@ -13,7 +13,7 @@ import { IntegrityService } from '../integrity/integrity.service';
 import { JobsService } from '../jobs/jobs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PASS_MARK } from '../results/domain/scores';
-import { THEORY_QUESTION_COUNT, drawQuestions, scoreTheory, shuffleOptions } from './domain/theory';
+import { InsufficientQuestionBankError, THEORY_QUESTION_COUNT, drawQuestions, scoreTheory, shuffleOptions } from './domain/theory';
 
 export type Locale = 'pt' | 'en';
 
@@ -142,7 +142,15 @@ export class TheoryService {
 
     const bank = await this.prisma.question.findMany({ where: { track: attempt.track, active: true }, orderBy: { id: 'asc' } });
     const seed = `${attempt.id}:${tryNumber}`;
-    const questions: SessionQuestion[] = drawQuestions(bank, seed).map((q) => ({
+    let drawn: typeof bank;
+    try {
+      drawn = drawQuestions(bank, seed);
+    } catch (error) {
+      if (!(error instanceof InsufficientQuestionBankError)) throw error;
+      this.logger.error(`Trilha ${attempt.track} sem questões suficientes: ${error.available} ativas, mínimo ${error.minimum}`);
+      throw new DomainError(503, 'SERVICE_UNAVAILABLE', 'Trilha sem questões suficientes');
+    }
+    const questions: SessionQuestion[] = drawn.map((q) => ({
       questionId: q.id,
       version: q.version,
       optionOrder: shuffleOptions((q.content as unknown as QuestionContent).options.map((o) => o.id), seed, q.id),
@@ -243,7 +251,10 @@ export class TheoryService {
     const where = { id: session.attemptId, status: 'THEORY' as const };
     if (score >= PASS_MARK) {
       const next = transition({ status: 'THEORY' }, 'THEORY_PASSED');
-      if (next.ok) await tx.attempt.updateMany({ where, data: { status: next.state.status, theoryScore: score } });
+      if (!next.ok) return;
+      const { count } = await tx.attempt.updateMany({ where, data: { status: next.state.status, theoryScore: score } });
+      // VER-09: só a aprovação vira evento; só `score` é público (verification/domain/evidence.ts).
+      if (count === 1) await tx.timelineEvent.create({ data: { attemptId: session.attemptId, kind: 'THEORY_DONE', at: now, data: { score } } });
       return;
     }
     const failure = registerStageFailure('THEORY', session.tryNumber, timing(this.config.demoMode), now);

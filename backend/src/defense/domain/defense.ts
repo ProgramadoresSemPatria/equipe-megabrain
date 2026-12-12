@@ -101,3 +101,48 @@ export function toStoredEvaluation(result: EvaluationResult): StoredEvaluation {
 export function evaluationView(stored: StoredEvaluation, locale: Locale) {
   return { score: stored.score, criteria: stored.criteria.map(({ label, ...rest }) => ({ ...rest, label: label[locale] })) };
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is Text => isRecord(value) && typeof value.pt === 'string' && typeof value.en === 'string';
+
+/** Confere o formato gravado em `DefenseSession.evaluation` (JSON sem tipo no banco) antes de montar a resposta. */
+export function isStoredEvaluation(value: unknown): value is StoredEvaluation {
+  return (
+    isRecord(value) &&
+    typeof value.score === 'number' &&
+    Array.isArray(value.criteria) &&
+    value.criteria.every(
+      (c) =>
+        isRecord(c) &&
+        typeof c.id === 'string' &&
+        isText(c.label) &&
+        typeof c.score === 'number' &&
+        typeof c.maxScore === 'number' &&
+        typeof c.justification === 'string' &&
+        Array.isArray(c.quotes) &&
+        c.quotes.every((q) => isRecord(q) && typeof q.turnIndex === 'number' && typeof q.text === 'string'),
+    ) &&
+    Array.isArray(value.turnAssessments) &&
+    value.turnAssessments.every((a) => isRecord(a) && typeof a.turnIndex === 'number' && typeof a.assessment === 'string')
+  );
+}
+
+/** Confere o formato gravado em `DefenseSession.turns` (JSON sem tipo no banco). */
+export function isStoredTurns(value: unknown): value is StoredTurn[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (t) =>
+        isRecord(t) &&
+        typeof t.index === 'number' &&
+        typeof t.question === 'string' &&
+        isRecord(t.anchor) &&
+        typeof t.anchor.path === 'string' &&
+        typeof t.anchor.startLine === 'number' &&
+        typeof t.anchor.endLine === 'number' &&
+        typeof t.answer === 'string' &&
+        (t.answeredAt === null || typeof t.answeredAt === 'string') &&
+        typeof t.expired === 'boolean',
+    )
+  );
+}

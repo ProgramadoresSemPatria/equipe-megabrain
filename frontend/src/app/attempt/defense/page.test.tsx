@@ -38,6 +38,8 @@ const BASE: DefenseState = {
   generatingQuestion: false,
   rubric: RUBRICA,
   result: null,
+  missedStartDeadline: false,
+  paused: null,
   serverTime: '2026-12-12T15:35:20Z',
 };
 const TURNS: DefenseState['turns'] = [
@@ -319,6 +321,106 @@ describe('tela da defesa', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/attempt/result'));
   });
 
+  it('ATT-10 pausada com uma pergunta aberta mostra a pergunta sem relógio e trava o envio', async () => {
+    // Exemplo `defesa-pausada`: `deadlineAt` nulo e o tempo congelado em `paused`.
+    const PAUSADA: DefenseState = {
+      ...EM_ANDAMENTO,
+      current: { ...EM_ANDAMENTO.current!, deadlineAt: null },
+      paused: { since: '2026-12-12T15:41:00Z', frozenRemainingSeconds: 180, pausedFrom: 'DEFENSE' },
+    };
+    fetchMock.mockImplementation(async () => Response.json(PAUSADA));
+    await renderDefense();
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    expect(screen.getByText('03:00')).toBeInTheDocument();
+    expect(screen.getByText(/Seu retriever descarta trechos/)).toBeInTheDocument();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Sua resposta' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Enviar resposta' })).toBeDisabled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('ATT-10 a pausa vem no próprio estado da defesa: não consulta /v1/me e segue consultando até a retomada', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const PAUSADA_AVALIANDO: DefenseState = {
+      ...AVALIANDO,
+      paused: { since: '2026-12-12T15:42:00Z', frozenRemainingSeconds: null, pausedFrom: 'EVALUATING' },
+    };
+    let current: DefenseState = PAUSADA_AVALIANDO;
+    fetchMock.mockImplementation(async () => Response.json(current));
+    await renderDefense();
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    // Pausada, ninguém está avaliando.
+    expect(screen.queryByText('em andamento')).not.toBeInTheDocument();
+
+    current = AVALIANDO;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEFENSE_POLL_MS + 100);
+    });
+    await waitFor(() => expect(screen.queryByText('Tentativa pausada')).not.toBeInTheDocument());
+    expect(screen.getByText('em andamento')).toBeInTheDocument();
+    expect(calls().every((call) => call === 'GET /v1/attempts/current/defense')).toBe(true);
+  });
+
+  it('pausada antes de a defesa começar (AWAITING_START) deixa o botão de começar travado', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        ...LIBERADA,
+        paused: { since: '2026-12-12T15:36:00Z', frozenRemainingSeconds: null, pausedFrom: 'DEFENSE' },
+      }),
+    );
+    await renderDefense();
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Começar a defesa/ })).toBeDisabled();
+  });
+
+  it('409 ATTEMPT_PAUSED ao responder recarrega, mostra a pausa e avisa que a resposta não foi registrada', async () => {
+    let current: DefenseState = EM_ANDAMENTO;
+    fetchMock.mockImplementation(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.method === 'POST') {
+        current = {
+          ...EM_ANDAMENTO,
+          current: { ...EM_ANDAMENTO.current!, deadlineAt: null },
+          paused: { since: '2026-12-12T15:41:00Z', frozenRemainingSeconds: 180, pausedFrom: 'DEFENSE' },
+        };
+        return problem(409, 'ATTEMPT_PAUSED');
+      }
+      return Response.json(current);
+    });
+    await renderDefense();
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Sua resposta' }), { target: { value: 'Minha resposta' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }));
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith(
+      'A tentativa está pausada e a resposta não foi registrada.',
+      expect.anything(),
+    );
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('409 ATTEMPT_PAUSED ao começar recarrega e mostra a pausa em vez de ir ao painel', async () => {
+    let current: DefenseState = LIBERADA;
+    fetchMock.mockImplementation(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.method === 'POST') {
+        current = { ...LIBERADA, paused: { since: '2026-12-12T15:36:00Z', frozenRemainingSeconds: null, pausedFrom: 'DEFENSE' } };
+        return problem(409, 'ATTEMPT_PAUSED');
+      }
+      return Response.json(current);
+    });
+    await renderDefense();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Começar a defesa/ }));
+
+    expect(await screen.findByText('Tentativa pausada')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it.each(['PASSED', 'FAILED'] as const)('segue para o resultado com a defesa em %s', async (status) => {
     fetchMock.mockImplementation(async () => Response.json({ ...AVALIANDO, status }));
     await renderDefense();
@@ -391,22 +493,26 @@ describe('tela da defesa', () => {
     expect(screen.getByRole('button', { name: /Refazer a defesa/ })).toBeEnabled();
   });
 
-  it('a 2ª janela em AWAITING_START (tryNumber 1) avisa que é a 2ª tentativa e deixa começar (DEF-14)', async () => {
-    fetchMock.mockImplementation(async (input, init) => {
-      const request = input instanceof Request ? input : new Request(input, init);
-      return request.method === 'POST'
-        ? Response.json({ ...GERANDO, turns: [], tryNumber: 2 }, { status: 202 })
-        : Response.json({ ...LIBERADA, tryNumber: 1 });
-    });
+  it('em AWAITING_START mostra a regra da 1ª tentativa e nenhum aviso de 2ª tentativa (DEF-14)', async () => {
+    fetchMock.mockImplementation(async () => Response.json(LIBERADA));
     await renderDefense();
 
-    expect(await screen.findByText(/Esta é a sua 2ª tentativa na defesa/)).toBeInTheDocument();
-    expect(screen.getByText(/Abaixo de 60 de novo, a tentativa termina/)).toBeInTheDocument();
-    expect(screen.queryByText(/Abaixo de 60, você tem mais uma tentativa/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Começar a defesa/ }));
+    expect(await screen.findByText(/Abaixo de 60, você tem mais uma tentativa/)).toBeInTheDocument();
+    expect(screen.queryByText(/Esta é a sua 2ª tentativa/)).not.toBeInTheDocument();
+  });
 
-    expect(await screen.findByText(/preparando a próxima pergunta/i)).toBeInTheDocument();
-    expect(calls()).toContain('POST /v1/attempts/current/defense/start');
+  it('em RETRY_AVAILABLE perdido por prazo (result nulo e missedStartDeadline) diz que o prazo para começar foi perdido', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ ...REFAZER, result: null, missedStartDeadline: true }),
+    );
+    await renderDefense();
+
+    expect(
+      await screen.findByRole('heading', { name: 'O prazo para começar a defesa foi perdido.' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Prazo perdido')).toBeInTheDocument();
+    expect(screen.queryByText(/não atingiu o mínimo/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Refazer a defesa/ })).toBeEnabled();
   });
 
   it.each([404, 409])('volta ao dashboard quando a API responde %i', async (status) => {

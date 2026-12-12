@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { PausedNotice } from '@/components/paused-notice';
 import type { Schemas } from '@/lib/api/client';
 import { CARD } from './styles';
 
@@ -30,9 +31,16 @@ export function ClosedView({ state }: { state: ChallengeState }) {
             <li>{t('testsScore', { score: closed.testsScore, max: MAX_TESTS_SCORE })}</li>
           </ul>
         ) : null}
-        <p role="status" className="mt-5 border-t border-line pt-5 text-small text-fg-muted">
-          {t('analyzing')}
-        </p>
+        {state.paused ? (
+          // Análise pausada (ATT-10): ninguém vai concluí-la até a retomada, então não há "analisando" nem consulta.
+          <div className="mt-5 border-t border-line pt-5">
+            <PausedNotice frozenRemainingSeconds={state.paused.frozenRemainingSeconds} />
+          </div>
+        ) : (
+          <p role="status" className="mt-5 border-t border-line pt-5 text-small text-fg-muted">
+            {t('analyzing')}
+          </p>
+        )}
       </section>
     </div>
   );

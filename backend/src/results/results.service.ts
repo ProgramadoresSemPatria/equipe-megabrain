@@ -1,18 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { verifyUrl } from '../certificates/domain/payload';
-import { certificateStatus } from '../certificates/domain/status';
+import { resolveCertificate } from '../certificates/domain/status';
+import { SigningKeyService } from '../certificates/signing-key.service';
 import { transition } from '../attempts/domain/attempt-state';
 import { currentAttempt } from '../attempts/user-state';
 import { DomainError } from '../common/domain-error';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../config/config.module';
 import { timing } from '../config/domain/timing';
-import { type StoredEvaluation, evaluationView } from '../defense/domain/defense';
+import { evaluationView } from '../defense/domain/defense';
+import { storedEvaluationOf } from '../defense/stored-evaluation';
 import { type AttemptJob, JobsService } from '../jobs/jobs.service';
 import { CERTIFICATES_ISSUE_QUEUE } from '../jobs/queues';
 import { PrismaService } from '../prisma/prisma.service';
-import { type Locale, type StoredReviewCriteria, reviewSummary } from '../review/domain/review';
+import { type Locale, reviewSummary } from '../review/domain/review';
+import { storedCriteriaOf } from '../review/stored-review';
 import { APPROVAL_MARK, PASS_MARK, finalScore } from './domain/scores';
 
 export type FinalizeJobData = AttemptJob;
@@ -28,6 +31,7 @@ export class ResultsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jobs: JobsService,
+    private readonly keys: SigningKeyService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -68,6 +72,8 @@ export class ResultsService {
       this.prisma.certificate.findUnique({ where: { attemptId: attempt.id } }),
     ]);
     const now = new Date();
+    // Status e validade pela fonte única (payload assinado + `revokedAt`), a mesma do certificado e da verificação.
+    const resolved = certificate && resolveCertificate(certificate, this.keys, now);
     const done = attempt.status === 'APPROVED' || attempt.status === 'FAILED';
     const scores: Record<StageName, number | null> = { THEORY: attempt.theoryScore, CHALLENGE: attempt.challengeScore, DEFENSE: attempt.defenseScore };
     const failedByFinal = attempt.status === 'FAILED' && attempt.finalScore !== null;
@@ -76,6 +82,8 @@ export class ResultsService {
       attemptId: attempt.id,
       track: attempt.track,
       status: done ? attempt.status : 'PENDING',
+      attemptStatus: attempt.status,
+      pausedFrom: attempt.pausedFrom,
       failureReason: attempt.status === 'FAILED' ? (failedByFinal ? 'FINAL_BELOW_MINIMUM' : 'STAGE_FAILED_TWICE') : null,
       failedStage: attempt.status === 'FAILED' && !failedByFinal ? failedStage(scores) : null,
       stages: (Object.keys(WEIGHTS) as StageName[]).map((stage) => ({
@@ -86,15 +94,15 @@ export class ResultsService {
       })),
       finalScore: attempt.finalScore,
       thresholds: { stageMinimum: PASS_MARK, finalMinimum: APPROVAL_MARK },
-      review: run?.review ? reviewSummary(run.review.score, run.review.criteria as unknown as StoredReviewCriteria, locale) : null,
-      defense: session?.evaluation ? evaluationView(session.evaluation as unknown as StoredEvaluation, locale) : null,
+      review: run?.review ? reviewSummary(run.review.score, storedCriteriaOf(run.review), locale) : null,
+      defense: session?.evaluation ? evaluationView(storedEvaluationOf(session), locale) : null,
       cooldownUntil: attempt.status === 'FAILED' ? (user.cooldownUntil?.toISOString() ?? null) : null,
-      certificate: certificate && {
+      certificate: resolved && certificate && {
         code: certificate.code,
         track: attempt.track,
-        status: certificateStatus(certificate, true, now),
+        status: resolved.displayStatus,
         issuedAt: certificate.issuedAt.toISOString(),
-        expiresAt: certificate.expiresAt.toISOString(),
+        expiresAt: resolved.expiresAt.toISOString(),
         finalScore: attempt.finalScore,
         verifyUrl: verifyUrl(this.config.frontendOrigin, certificate.code),
       },

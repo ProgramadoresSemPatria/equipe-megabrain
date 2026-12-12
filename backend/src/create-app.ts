@@ -11,9 +11,14 @@ import { officialContract } from './common/openapi-contract';
 import { swaggerSubmitMethods } from './config/domain/swagger-read-only';
 
 export async function createApp() {
-  const app = await NestFactory.create(AppModule);
-  // A chave pública fica numa URL fixa, fora do /v1 (CERT-03).
-  app.setGlobalPrefix('v1', { exclude: [{ path: '.well-known/skillproof-signing-key', method: RequestMethod.GET }] });
+  const app = await NestFactory.create(AppModule, { rawBody: true }); // o HMAC do webhook é sobre o corpo cru
+  // A chave pública (CERT-03) e o webhook do GitHub ficam em URLs fixas, fora do /v1.
+  app.setGlobalPrefix('v1', {
+    exclude: [
+      { path: '.well-known/skillproof-signing-key', method: RequestMethod.GET },
+      { path: 'webhooks/github', method: RequestMethod.POST },
+    ],
+  });
   app.use(cookieParser());
   app.useGlobalFilters(new ProblemDetailsFilter());
 

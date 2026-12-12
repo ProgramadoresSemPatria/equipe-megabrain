@@ -18,7 +18,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PASS_MARK, challengeScore } from '../results/domain/scores';
 import { allowedPaths, loadChallengeContent, statementFor } from './challenge-content';
 import { CodeFilesService } from './code-files.service';
-import { EMPTY_REVIEW, type Locale, type ReviewResult, type StoredReviewCriteria, assertReviewConsistent, reviewSummary, toStoredCriteria } from './domain/review';
+import { EMPTY_REVIEW, type Locale, type ReviewResult, assertReviewConsistent, reviewSummary, toStoredCriteria } from './domain/review';
+import { storedCriteriaOf } from './stored-review';
 
 export interface AnalysisJobData extends AttemptJob {
   /** Idioma das justificativas da IA; o web manda o do navegador ao fechar o desafio. Padrão: `pt`. */
@@ -160,21 +161,25 @@ export class AnalysisService {
     if (unlocked) await scheduleDefenseStart(this.jobs, unlocked);
   }
 
-  /** GET /analysis: da última revisão fechada (a que o candidato refaz mostra a anterior até fechar a nova). */
+  /**
+   * GET /analysis: da última tentativa do desafio fechada (a que o candidato refaz mostra a anterior até fechar a nova).
+   * `status` é o da análise, não o da tentativa: `DONE` vale enquanto a tentativa avança (defesa, resultado), e `PAUSED`
+   * só quando a pausa veio da própria análise. O estado da tentativa vai em `attemptStatus` e `pausedFrom`.
+   */
   async state(userId: string, locale: Locale) {
     const attempt = await currentAttempt(this.prisma, userId);
     if (!attempt) throw new DomainError(404, 'NO_ACTIVE_ATTEMPT', 'Nenhuma tentativa');
     const run = await this.prisma.challengeRun.findFirst({ where: { attemptId: attempt.id, closedAt: { not: null } }, orderBy: { tryNumber: 'desc' }, include: { review: true } });
     if (!run?.closedAt) throw new DomainError(409, 'STAGE_NOT_AVAILABLE', 'Etapa ainda não liberada', { status: attempt.status });
 
-    const base = { finalSha: run.finalSha, startedAt: run.closedAt.toISOString() };
+    const base = { attemptStatus: attempt.status, pausedFrom: attempt.pausedFrom, finalSha: run.finalSha, startedAt: run.closedAt.toISOString() };
     if (attempt.status === 'PAUSED' && attempt.pausedFrom === 'ANALYZING') return { status: 'PAUSED', ...base, result: null };
     if (attempt.status === 'ANALYZING') return { status: 'RUNNING', ...base, result: null };
 
     const reviewScore = run.review?.score ?? 0;
     const challenge = challengeScore(run.stepsDone, reviewScore);
     const passed = challenge >= PASS_MARK;
-    const stored = (run.review?.criteria as unknown as StoredReviewCriteria | undefined) ?? EMPTY_REVIEW;
+    const stored = run.review ? storedCriteriaOf(run.review) : EMPTY_REVIEW;
     return {
       status: 'DONE',
       ...base,

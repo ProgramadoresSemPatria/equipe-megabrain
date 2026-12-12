@@ -3,12 +3,13 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import type { Schemas } from '@/lib/api/client';
+import { githubConnectHref } from '@/lib/github';
 import { CARD, PRIMARY_BUTTON } from './styles';
 
 type ChallengeState = Schemas['ChallengeState'];
 
-/** Início do OAuth do GitHub (GH-01): navegação do navegador, não `fetch`; o Next repassa `/api` à API. */
-const GITHUB_CONNECT_HREF = '/api/v1/github/connect';
+/** Depois do OAuth o callback devolve a pessoa ao desafio (`returnTo`), onde o aviso do resultado aparece. */
+const GITHUB_CONNECT_HREF = githubConnectHref('/attempt/challenge');
 
 const RULES = ['deadline', 'repo', 'steps', 'files', 'ai'] as const;
 

@@ -208,7 +208,7 @@ function StatusCard({ verification }: { verification: Verification }) {
             {t('expired.lead', { date: format.dateTime(new Date(verification.expiresAt), DATE) })}
           </p>
           <Facts verification={verification} />
-          <Note title={t('expired.note')} />
+          {verification.evidence && <Note title={t('expired.note')} />}
           <Hash label={t('signature.hash')} hash={signature.payloadHash} />
         </>
       )}
@@ -395,6 +395,27 @@ function stringData(event: TimelineEvent, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/** O desafio tem sempre 3 etapas (CHAL-18). */
+const CHALLENGE_STEPS = 3;
+
+/** Motivos de encerramento que o contrato publica em `CHALLENGE_CLOSED.data.reason`. */
+const CLOSED_REASONS = ['FINISHED', 'DEADLINE'] as const;
+
+/**
+ * Detalhes do `CHALLENGE_CLOSED` (`reason`, `stepsDone`, `finalSha`), só os que o contrato publica e só com valor
+ * do tipo esperado: o que faltar ou vier fora do contrato não aparece.
+ */
+function closedDetails(event: TimelineEvent, t: ReturnType<typeof useTranslations<'Verify.timeline'>>): string[] {
+  const reason = CLOSED_REASONS.find((value) => value === stringData(event, 'reason'));
+  const stepsDone = numberData(event, 'stepsDone');
+  const finalSha = stringData(event, 'finalSha');
+  return [
+    reason ? t(`closedReason.${reason}`) : null,
+    stepsDone !== undefined ? t('closedSteps', { done: stepsDone, total: CHALLENGE_STEPS }) : null,
+    finalSha ? t('closedSha', { sha: finalSha.slice(0, SHORT_SHA) }) : null,
+  ].filter((part): part is string => part !== null);
+}
+
 /** Linha do tempo com os horários do servidor (VER-09). */
 function Timeline({ timeline, track }: { timeline: Evidence['timeline']; track: Verification['track'] }) {
   const t = useTranslations('Verify.timeline');
@@ -406,32 +427,43 @@ function Timeline({ timeline, track }: { timeline: Evidence['timeline']; track: 
       <h2 className="font-title text-title-3 font-bold">{t('title')}</h2>
       <p className="mt-2 text-small text-fg-muted">{t('lead')}</p>
       <ol className="mt-5 flex flex-col gap-3">
-        {timeline.map((event) => (
-          <li key={`${event.kind}-${event.at}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small">
-            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${event.kind === 'CERT_ISSUED' ? 'bg-pass' : 'bg-purple'}`} />
-            <time dateTime={event.at} className="shrink-0 text-fg-subtle sm:w-44">
-              {format.dateTime(new Date(event.at), DATE_TIME)}
-            </time>
-            {/* No celular o evento desce para a linha de baixo, alinhado com a data. */}
-            <span className="basis-full pl-6 sm:basis-auto sm:pl-0">
-              {t(event.kind, {
-                track: tTrack(track),
-                score: numberData(event, 'score') ?? '—',
-                step: numberData(event, 'step') ?? '—',
-                sha: stringData(event, 'sha')?.slice(0, SHORT_SHA) ?? '—',
-              })}
-            </span>
-          </li>
-        ))}
+        {timeline.map((event) => {
+          const details = event.kind === 'CHALLENGE_CLOSED' ? closedDetails(event, t) : [];
+          return (
+            <li key={`${event.kind}-${event.at}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small">
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${event.kind === 'CERT_ISSUED' ? 'bg-pass' : 'bg-purple'}`} />
+              <time dateTime={event.at} className="shrink-0 text-fg-subtle sm:w-44">
+                {format.dateTime(new Date(event.at), DATE_TIME)}
+              </time>
+              {/* No celular o evento desce para a linha de baixo, alinhado com a data. */}
+              <span className="basis-full pl-6 sm:basis-auto sm:pl-0">
+                {t(event.kind, {
+                  track: tTrack(track),
+                  score: numberData(event, 'score') ?? '—',
+                  step: numberData(event, 'step') ?? '—',
+                  sha: stringData(event, 'sha')?.slice(0, SHORT_SHA) ?? '—',
+                })}
+                {details.length > 0 ? (
+                  <span className="block text-caption text-fg-muted">{details.join(' · ')}</span>
+                ) : null}
+              </span>
+            </li>
+          );
+        })}
       </ol>
     </section>
   );
 }
 
 function EvidenceSections({ verification }: { verification: Verification }) {
+  const t = useTranslations('Verify');
   const { evidence } = verification;
-  if (!evidence || !SHOWS_EVIDENCE[verification.status]) {
+  if (!SHOWS_EVIDENCE[verification.status]) {
     return null;
+  }
+  // A API manda `evidence: null` também com Válido e Expirado quando a tentativa aprovada tem dados incompletos.
+  if (!evidence) {
+    return <Note title={t('evidenceUnavailable')} />;
   }
   return (
     <>
@@ -445,7 +477,7 @@ function EvidenceSections({ verification }: { verification: Verification }) {
 
 /** Verificação pública: Válido (tela 10), Revogado (21), Expirado (22) e Assinatura inválida (23). */
 export function VerificationView({ verification }: { verification: Verification }) {
-  const wide = SHOWS_EVIDENCE[verification.status];
+  const wide = SHOWS_EVIDENCE[verification.status] && verification.evidence !== null;
 
   return (
     <main className={`mx-auto flex max-w-full flex-col gap-10 px-6 pt-8 pb-16 ${wide ? 'w-[75rem]' : 'w-[55rem] pt-14'}`}>

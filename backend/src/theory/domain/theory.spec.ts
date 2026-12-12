@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawQuestions, scoreTheory, shuffleOptions } from './theory';
+import { InsufficientQuestionBankError, drawQuestions, scoreTheory, shuffleOptions } from './theory';
 
 const bank = Array.from({ length: 40 }, (_, i) => ({ id: `q${i}` }));
 const ids = (qs: { id: string }[]) => qs.map((q) => q.id);
@@ -18,7 +18,8 @@ describe('theory', () => {
   });
 
   it('THEO-01 exige ao menos 40 questões para sortear as 15', () => {
-    expect(() => drawQuestions(bank.slice(0, 39), 'seed-a')).toThrow();
+    expect(() => drawQuestions(bank.slice(0, 39), 'seed-a')).toThrow(InsufficientQuestionBankError);
+    expect(() => drawQuestions([], 'seed-a')).toThrow(InsufficientQuestionBankError);
     expect(drawQuestions(bank, 'seed-a')).toHaveLength(15);
   });
 

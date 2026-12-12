@@ -3,9 +3,12 @@ import { PrismaClient } from '@prisma/client';
 import QRCode from 'qrcode';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { canonicalize, hashPayload, signPayload } from '../src/certificates/domain/signing';
+import { signedPayloadOf } from '../src/certificates/domain/signed-payload';
 import { IssueService } from '../src/certificates/issue.service';
+import { SigningKeyService } from '../src/certificates/signing-key.service';
 import { createApp } from '../src/create-app';
-import { FINAL_SHA, resetDb, seedDefense } from './support/helpers';
+import { FINAL_SHA, resetDb, seedDefense, signupSession } from './support/helpers';
 import { pdfImageCount, pdfPageCount, pdfTextLines } from './support/pdf';
 
 const cookiesOf = (res: request.Response) => (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
@@ -29,9 +32,9 @@ describe('T55 PDF do certificado', () => {
     await resetDb(prisma);
     const server = app.getHttpServer();
     // Um cadastro por papel: o limite de login por IP barra um por teste.
-    ownerCookie = cookiesOf(await request(server).post('/v1/auth/signup').send({ name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' }));
-    otherCookie = cookiesOf(await request(server).post('/v1/auth/signup').send({ name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' }));
-    await request(server).post('/v1/auth/signup').send({ name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
+    ownerCookie = cookiesOf(await signupSession(app, { name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' }));
+    otherCookie = cookiesOf(await signupSession(app, { name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' }));
+    await signupSession(app, { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
     await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
     adminCookie = cookiesOf(await request(server).post('/v1/auth/login').send({ email: 'admin@example.com', password: 'correct-horse-9' }));
     const owner = await prisma.user.findUniqueOrThrow({ where: { email: 'ana@example.com' } });
@@ -76,6 +79,10 @@ describe('T55 PDF do certificado', () => {
     expect(text).toContain(`Código: ${code}`);
   });
 
+  it('CERT-04 o PDF tem dados pessoais: Cache-Control private, no-store', async () => {
+    expect((await download('pt')).headers['cache-control']).toBe('private, no-store');
+  });
+
   it('CERT-04 o QR code embutido aponta para /verify/<código>', async () => {
     const toBuffer = vi.spyOn(QRCode, 'toBuffer');
 
@@ -108,6 +115,121 @@ describe('T55 PDF do certificado', () => {
 
   it('CERT-04 um admin baixa o PDF de qualquer certificado', async () => {
     expect((await download('pt', adminCookie)).status).toBe(200);
+  });
+
+  it('CERT-04 admin rebaixado perde o acesso ao PDF alheio mesmo com o JWT antigo', async () => {
+    await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'USER' } });
+    try {
+      expect((await download('pt', adminCookie)).status).toBe(403);
+    } finally {
+      await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
+    }
+  });
+
+  describe('B3 status no PDF', () => {
+    const textOf = async (lang: string) => pdfTextLines((await download(lang)).body as Buffer).join('\n');
+    const restore = async () => {
+      const original = await prisma.certificate.findUniqueOrThrow({ where: { code } });
+      return () => prisma.certificate.update({ where: { code }, data: { payload: original.payload as object, payloadHash: original.payloadHash, signature: original.signature, expiresAt: original.expiresAt, revokedAt: null, revokeReason: null } });
+    };
+
+    it('ADM-03 certificado válido sai sem a marca de revogado, em pt e em en', async () => {
+      expect(await textOf('pt')).not.toContain('REVOGADO');
+      expect(await textOf('en')).not.toContain('REVOKED');
+    });
+
+    it('ADM-03 certificado revogado sai com a marca REVOGADO (en: REVOKED) e mantém os dados e o QR', async () => {
+      const undo = await restore();
+      await prisma.certificate.update({ where: { code }, data: { revokedAt: new Date(), revokeReason: 'Defesa feita por outra pessoa.' } });
+      try {
+        const pt = await download('pt');
+        const ptText = pdfTextLines(pt.body as Buffer).join('\n');
+        expect(pt.status).toBe(200);
+        expect(ptText).toContain('REVOGADO');
+        expect(ptText).toContain('Ana Ribeiro');
+        expect(ptText).toContain('Nota final: 83');
+        expect(ptText).toContain(`http://localhost:3000/verify/${code}`);
+        expect(pdfImageCount(pt.body as Buffer)).toBeGreaterThanOrEqual(1);
+        expect(pdfPageCount(pt.body as Buffer)).toBe(1);
+        expect(ptText).not.toContain('Defesa feita por outra pessoa');
+
+        const enText = await textOf('en');
+        expect(enText).toContain('REVOKED');
+        expect(enText).not.toContain('REVOGADO');
+      } finally {
+        await undo();
+      }
+    });
+
+    it('VER-12 certificado expirado sai como o válido: sem marca, com "Válido até"', async () => {
+      const undo = await restore();
+      const original = await prisma.certificate.findUniqueOrThrow({ where: { code } });
+      const expiresAt = new Date(Date.now() - 1000);
+      const payload = { ...(original.payload as object), expiresAt: expiresAt.toISOString() };
+      const canonical = canonicalize(payload as never);
+      await prisma.certificate.update({ where: { code }, data: { payload, payloadHash: hashPayload(canonical), signature: signPayload(canonical, app.get(SigningKeyService).privateKey), expiresAt } });
+      try {
+        const text = await textOf('pt');
+        expect(text).not.toContain('REVOGADO');
+        expect(text).toContain(`Válido até: ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeZone: 'UTC' }).format(expiresAt)}`);
+
+        // Revogado vence expirado (mesma precedência da verificação pública).
+        await prisma.certificate.update({ where: { code }, data: { revokedAt: new Date(), revokeReason: 'x' } });
+        expect(await textOf('pt')).toContain('REVOGADO');
+      } finally {
+        await undo();
+      }
+    });
+
+    it('VER-03 payload adulterado no banco: erro interno, nunca um PDF com o dado adulterado', async () => {
+      const undo = await restore();
+      const original = await prisma.certificate.findUniqueOrThrow({ where: { code } });
+      await prisma.certificate.update({ where: { code }, data: { payload: { ...(original.payload as object), name: 'Outra Pessoa' } } });
+      try {
+        const res = await download('pt');
+        expect(res.status).toBe(500);
+        expect(res.headers['content-type']).not.toBe('application/pdf');
+      } finally {
+        await undo();
+      }
+    });
+  });
+
+  describe('B4 fonte Unicode', () => {
+    let unicodeCookie: string;
+    let unicodeCode: string;
+    const NAME = 'José Ωmega Иван 山田 😀';
+
+    beforeAll(async () => {
+      unicodeCookie = cookiesOf(await signupSession(app, { name: NAME, email: 'unicode@example.com', password: 'correct-horse-9' }));
+      const user = await prisma.user.findUniqueOrThrow({ where: { email: 'unicode@example.com' } });
+      const { attempt } = await seedDefense(prisma, user.id, { attempt: { status: 'APPROVED', defenseScore: 86, finalScore: 83 } });
+      await app.get(IssueService).issue({ attemptId: attempt.id });
+      unicodeCode = (await prisma.certificate.findUniqueOrThrow({ where: { attemptId: attempt.id } })).code;
+    });
+
+    it('nome com acento, grego e cirílico sai legível no PDF, não como lixo', async () => {
+      const text = pdfTextLines((await download('pt', unicodeCookie, unicodeCode)).body as Buffer).join('\n');
+
+      expect(text).toContain('José Ωmega Иван');
+    });
+
+    it('caractere que a fonte não cobre (CJK, emoji) sai como "?", um por caractere', async () => {
+      const text = pdfTextLines((await download('pt', unicodeCookie, unicodeCode)).body as Buffer).join('\n');
+
+      expect(text).toContain('José Ωmega Иван ?? ?');
+      expect(text).not.toContain('山');
+      expect(text).not.toContain('😀');
+    });
+
+    it('a substituição é só de exibição: o payload assinado e o hash guardam o nome original', async () => {
+      await download('pt', unicodeCookie, unicodeCode);
+
+      const cert = await prisma.certificate.findUniqueOrThrow({ where: { code: unicodeCode } });
+      expect((cert.payload as { name: string }).name).toBe(NAME);
+      // A assinatura e o hash seguem conferindo sobre o nome original.
+      expect(signedPayloadOf(cert, app.get(SigningKeyService))?.name).toBe(NAME);
+    });
   });
 
   it('CERT-04 código inexistente ou fora do formato é 404 CERTIFICATE_NOT_FOUND', async () => {

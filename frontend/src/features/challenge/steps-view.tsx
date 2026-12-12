@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { formatCountdown, useCountdown } from '@/features/dashboard/use-countdown';
+import { PausedNotice } from '@/components/paused-notice';
 import type { Schemas } from '@/lib/api/client';
 import { CHALLENGE_POLL_MS } from './poll';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from './styles';
@@ -24,6 +25,8 @@ const STEP_TONE = {
 interface StepsViewProps {
   state: ChallengeState;
   pending: boolean;
+  /** O `finish` foi aceito e o servidor ainda não encerrou o desafio: só aguardar. */
+  closing: boolean;
   onSubmit: (step: number) => void;
   onFinish: () => void;
   onExpire: () => void;
@@ -65,6 +68,35 @@ function stepSummary(step: ChallengeStep, state: ChallengeState) {
   }
   const push = step.state === 'IN_PROGRESS' ? pushTests(state, step.number) : null;
   return push ? { passed: push.passed, total: push.total, sha: state.lastPush?.sha ?? null } : null;
+}
+
+/** Mensagem do painel de testes quando o último push não traz testes da etapa atual (`lastPush.pipeline`). */
+function PipelineNote({ pipeline }: { pipeline: NonNullable<ChallengeState['lastPush']>['pipeline'] | undefined }) {
+  const t = useTranslations('Challenge.steps.tests');
+  switch (pipeline?.status) {
+    case 'PENDING':
+      return (
+        <p role="status" className="text-small text-fg-muted">
+          {t('queued')}
+        </p>
+      );
+    case 'RUNNING':
+      return (
+        <p role="status" className="text-small text-fg-muted">
+          {t('running')}
+        </p>
+      );
+    case 'NOT_FOUND':
+      return (
+        <p role="status" className="text-small text-warn">
+          {t('notFound')}
+        </p>
+      );
+    case 'COMPLETED':
+      return <p className="text-small text-fg-muted">{t('noStepResult')}</p>;
+    default:
+      return <p className="text-small text-fg-muted">{t('empty')}</p>;
+  }
 }
 
 function StepCard({ step, state }: { step: ChallengeStep; state: ChallengeState }) {
@@ -178,10 +210,11 @@ function Decision({ submission }: { submission: StepSubmission }) {
 }
 
 /** As três etapas, o painel da atual com os testes do último push e as ações de enviar e finalizar (CHAL-05..13, CHAL-17, CHAL-24). */
-export function StepsView({ state, pending, onSubmit, onFinish, onExpire }: StepsViewProps) {
+export function StepsView({ state, pending, closing, onSubmit, onFinish, onExpire }: StepsViewProps) {
   const t = useTranslations('Challenge.steps');
   const locale = useLocale();
   const [confirming, setConfirming] = useState(false);
+  const paused = state.paused !== null;
 
   const current = state.steps.find((step) => step.number === state.currentStep);
   if (!current) {
@@ -241,6 +274,8 @@ export function StepsView({ state, pending, onSubmit, onFinish, onExpire }: Step
         </div>
       ) : null}
 
+      {state.paused ? <PausedNotice frozenRemainingSeconds={state.paused.frozenRemainingSeconds} /> : null}
+
       <ol className="grid gap-4 md:grid-cols-3">
         {state.steps.map((step) => (
           <StepCard key={step.number} step={step} state={state} />
@@ -278,11 +313,7 @@ export function StepsView({ state, pending, onSubmit, onFinish, onExpire }: Step
                 <p className="mt-4 text-caption text-fg-subtle">{t('tests.rule')}</p>
               </>
             ) : (
-              <p className="text-small text-fg-muted">
-                {state.lastPush?.pipeline?.status === 'RUNNING' || state.lastPush?.pipeline?.status === 'PENDING'
-                  ? t('tests.running')
-                  : t('tests.empty')}
-              </p>
+              <PipelineNote pipeline={state.lastPush?.pipeline} />
             )}
           </div>
         </section>
@@ -314,39 +345,49 @@ export function StepsView({ state, pending, onSubmit, onFinish, onExpire }: Step
           ) : null}
 
           {/* Em computador as ações ficam coladas no fim da janela, para o botão de enviar não sair da tela. */}
-          <div className="flex flex-col gap-4 lg:sticky lg:bottom-0 lg:z-10 lg:-mb-8 lg:bg-canvas lg:pt-2 lg:pb-8">
-            <button
-              type="button"
-              onClick={() => onSubmit(current.number)}
-              disabled={pending || waitingPipeline || confirming}
-              className={PRIMARY_BUTTON}
-            >
-              {t('submit', { step: current.number })}
-            </button>
+          {/* Pausada (ATT-09), a API recusa qualquer envio ou finalização com 409: não há ação para oferecer. */}
+          {paused ? null : (
+            <div className="flex flex-col gap-4 lg:sticky lg:bottom-0 lg:z-10 lg:-mb-8 lg:bg-canvas lg:pt-2 lg:pb-8">
+              {/* Com a última etapa aceita não há o que enviar: sobra "Finalizar" (o servidor responderia 409). */}
+              {current.state === 'DONE' ? null : (
+                <button
+                  type="button"
+                  onClick={() => onSubmit(current.number)}
+                  disabled={pending || waitingPipeline || confirming || closing}
+                  className={PRIMARY_BUTTON}
+                >
+                  {t('submit', { step: current.number })}
+                </button>
+              )}
 
-            {confirming ? (
-              <div className="rounded-card border border-warn-border bg-warn-bg p-5">
-                <p className="text-small">{t('finish.confirm', { done: doneCount, total: TOTAL_STEPS })}</p>
-                <div className="mt-4 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={onFinish}
-                    disabled={pending}
-                    className="inline-flex h-10 items-center rounded-control bg-fail px-4 text-small font-bold text-white disabled:opacity-50"
-                  >
-                    {t('finish.confirmButton')}
-                  </button>
-                  <button type="button" onClick={() => setConfirming(false)} className={SECONDARY_BUTTON}>
-                    {t('finish.back')}
-                  </button>
+              {closing ? (
+                <p role="status" className="text-small font-bold text-warn">
+                  {t('closing')}
+                </p>
+              ) : confirming ? (
+                <div className="rounded-card border border-warn-border bg-warn-bg p-5">
+                  <p className="text-small">{t('finish.confirm', { done: doneCount, total: TOTAL_STEPS })}</p>
+                  <div className="mt-4 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={onFinish}
+                      disabled={pending}
+                      className="inline-flex h-10 items-center rounded-control bg-fail px-4 text-small font-bold text-white disabled:opacity-50"
+                    >
+                      {t('finish.confirmButton')}
+                    </button>
+                    <button type="button" onClick={() => setConfirming(false)} className={SECONDARY_BUTTON}>
+                      {t('finish.back')}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <button type="button" onClick={() => setConfirming(true)} disabled={pending} className={SECONDARY_BUTTON}>
-                {t('finish.button')}
-              </button>
-            )}
-          </div>
+              ) : (
+                <button type="button" onClick={() => setConfirming(true)} disabled={pending} className={SECONDARY_BUTTON}>
+                  {t('finish.button')}
+                </button>
+              )}
+            </div>
+          )}
         </aside>
       </div>
     </div>

@@ -19,6 +19,12 @@ export interface AppConfig {
   aiServiceUrl: string;
   /** Teto de custo de IA por tentativa, em milionésimos de dólar (`LLM_COST_CEILING_USD`, padrão 0,15). */
   llmCostCeilingMicros: number;
+  challenge: {
+    /** Conta do GitHub que publica os repositórios-template `skillproof-template-<trilha>` (AD-009). */
+    templateOwner: string;
+    /** Origem pública da API, onde o GitHub entrega o webhook do repositório do candidato (CHAL-04). */
+    publicApiUrl: string;
+  };
   /** Chave Ed25519 que assina os certificados (CERT-02) e o id que a identifica no JWK público (CERT-03). */
   certSigning: { privateKey: KeyObject; keyId: string };
   /** Espera antes de cada retry dos jobs. Só os e2e mudam o padrão (`JOBS_RETRY_DELAYS_SECONDS`), para não esperar 42 s. */
@@ -63,7 +69,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   const cookieSecure = cookieSecureRaw === 'true';
 
-  assertProductionSafe(env.NODE_ENV, cookieSecure, frontendOrigin, jwtSecret, env.CERT_SIGNING_KEY);
+  const publicApiUrl = (env.PUBLIC_API_URL ?? `http://localhost:${port}`).replace(/\/+$/, '');
+  assertProductionSafe(env.NODE_ENV, cookieSecure, frontendOrigin, jwtSecret, env.CERT_SIGNING_KEY, publicApiUrl);
 
   // Chave AES-256-GCM do token do GitHub (GH-02): 32 bytes em base64.
   const tokenKey = Buffer.from(required(env, 'GITHUB_TOKEN_KEY'), 'base64');
@@ -98,6 +105,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     jobsDatabaseUrl: required(env, 'DATABASE_URL_UNPOOLED'),
     aiServiceUrl: env.AI_SERVICE_URL ?? 'http://localhost:8000',
     llmCostCeilingMicros: Math.round(ceilingUsd * 1_000_000),
+    challenge: {
+      templateOwner: env.CHALLENGE_TEMPLATE_OWNER ?? 'matheuscostabeber',
+      publicApiUrl,
+    },
     certSigning,
     jobsRetryDelaysSeconds: retryDelays,
   };

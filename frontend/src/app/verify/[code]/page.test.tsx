@@ -297,6 +297,72 @@ describe('página de verificação', () => {
     expect(rows[7]).toMatch(/12 de dez\.? de 2026.*15:44.*Certificado emitido$/);
   });
 
+  describe('CHALLENGE_CLOSED na linha do tempo (VER-09, VER-11)', () => {
+    /** Mesma linha do exemplo `certificado-valido` do contrato, inserida entre a etapa 3 e a defesa. */
+    function withClosed(data: Record<string, unknown> | null): Verification {
+      const closed = { kind: 'CHALLENGE_CLOSED', at: '2026-12-12T15:34:00Z', data } as const;
+      const timeline = [...EVIDENCE.timeline];
+      timeline.splice(6, 0, closed);
+      return { ...VALIDO, evidence: { ...EVIDENCE, timeline } };
+    }
+    function closedRow() {
+      const timeline = screen.getByRole('heading', { level: 2, name: 'Linha do tempo' }).closest('section') as HTMLElement;
+      return within(timeline)
+        .getAllByRole('listitem')
+        .find((row) => row.textContent?.includes('Code challenge encerrado')) as HTMLElement;
+    }
+
+    it('mostra o motivo, as etapas concluídas e o commit final', async () => {
+      respondWith(
+        withClosed({ reason: 'FINISHED', finalSha: 'a3f9c21e0b7d4c1f9a2e5b8c3d6f0a1b2c3d4e5f', stepsDone: 3 }),
+      );
+
+      await renderVerify();
+
+      expect(closedRow().textContent).toMatch(
+        /15:34.*Code challenge encerrado.*finalizado pelo candidato · 3 de 3 etapas concluídas · commit final a3f9c21$/,
+      );
+    });
+
+    it('com o prazo esgotado e uma etapa, mostra o motivo do prazo', async () => {
+      respondWith(withClosed({ reason: 'DEADLINE', finalSha: '51c0e9a4b1f2d3c4e5f6a7b8c9d0e1f2a3b4c5d6', stepsDone: 1 }));
+
+      await renderVerify();
+
+      expect(closedRow().textContent).toMatch(/prazo esgotado · 1 de 3 etapas concluídas · commit final 51c0e9a$/);
+    });
+
+    it('sem dados (ou sem commit final) mostra só o que o contrato trouxe', async () => {
+      respondWith(withClosed({ reason: 'DEADLINE', stepsDone: 0 }));
+
+      await renderVerify();
+
+      expect(closedRow().textContent).toMatch(/Code challenge encerrado.*prazo esgotado · 0 de 3 etapas concluídas$/);
+      expect(closedRow().textContent).not.toMatch(/commit final/);
+    });
+
+    it('sem data do evento mostra só "Code challenge encerrado"', async () => {
+      respondWith(withClosed(null));
+
+      await renderVerify();
+
+      expect(closedRow().textContent).toMatch(/Code challenge encerrado$/);
+    });
+
+    it('não exibe campo fora do contrato nem motivo desconhecido, e a página segue sem questões da teoria', async () => {
+      respondWith(
+        withClosed({ reason: 'ALGO_NOVO', stepsDone: 2, integritySignals: 7, theoryQuestions: ['Q1'], note: 'segredo' }),
+      );
+
+      await renderVerify();
+
+      expect(closedRow().textContent).toMatch(/Code challenge encerrado.*2 de 3 etapas concluídas$/);
+      expect(closedRow().textContent).not.toMatch(/ALGO_NOVO|segredo|Q1|7/);
+      expect(screen.queryByText(/integritySignals|theoryQuestions/)).not.toBeInTheDocument();
+      expect(screen.getByText(/As questões da teoria não são publicadas/)).toBeInTheDocument();
+    });
+  });
+
   it('VER-01 revogado mostra o status Revogado com a data da revogação e sem evidências', async () => {
     respondWith(REVOGADO);
 
@@ -340,6 +406,57 @@ describe('página de verificação', () => {
     expect(screen.getByText('Hash calculado').nextElementSibling).toHaveTextContent(INVALID_HASH);
     expect(screen.queryByText('83 de 100')).not.toBeInTheDocument();
     expect(screen.queryByText('Linha do tempo')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['VALID', VALIDO, 'Certificado válido', '83 de 100'],
+    ['EXPIRED', EXPIRADO, 'Certificado expirado', '83 de 100'],
+  ] as const)('com %s e evidence null mostra o cabeçalho e avisa que as evidências não estão disponíveis', async (_status, verification, badge, score) => {
+    respondWith({ ...verification, evidence: null });
+
+    await renderVerify();
+
+    expect(screen.getByText(badge)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Ana Ribeiro' })).toBeInTheDocument();
+    expect(screen.getByText('AI Engineer')).toBeInTheDocument();
+    expect(screen.getByText(score)).toBeInTheDocument();
+    expect(screen.getByText(CODE)).toBeInTheDocument();
+    expect(screen.getByText(SIGNATURE.payloadHash)).toBeInTheDocument();
+    expect(screen.getByText('As evidências desta avaliação não estão disponíveis no momento.')).toBeInTheDocument();
+    expect(screen.queryByText('Linha do tempo')).not.toBeInTheDocument();
+    expect(screen.queryByText('A nota e as evidências da avaliação continuam públicas para consulta.')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['REVOKED', REVOGADO],
+    ['INVALID_SIGNATURE', ASSINATURA_INVALIDA],
+  ] as const)('com %s e evidence null não mostra o aviso de evidências indisponíveis', async (_status, verification) => {
+    respondWith(verification);
+
+    await renderVerify();
+
+    expect(screen.queryByText('As evidências desta avaliação não estão disponíveis no momento.')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['VALID', VALIDO],
+    ['EXPIRED', EXPIRADO],
+  ] as const)('com %s e evidence presente não mostra o aviso de evidências indisponíveis', async (_status, verification) => {
+    respondWith(verification);
+
+    await renderVerify();
+
+    expect(screen.queryByText('As evidências desta avaliação não estão disponíveis no momento.')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Linha do tempo' })).toBeInTheDocument();
+  });
+
+  it('I18N-02 evidence null em inglês mostra o aviso traduzido', async () => {
+    acceptLanguage = 'en-US,en;q=0.9';
+    respondWith({ ...VALIDO, evidence: null });
+
+    await renderVerify();
+
+    expect(screen.getByText('The evidence for this assessment is not available right now.')).toBeInTheDocument();
   });
 
   it('VER-04 código que a API não conhece devolve 404 (notFound)', async () => {

@@ -25,13 +25,15 @@ interface RetryViewProps {
 /**
  * Primeira defesa reprovada (ATT-06, DEF-12, DEF-14): mostra a nota, as tentativas e o prazo
  * da nova janela, e deixa refazer. A nota pode faltar quando a reprovação foi por não iniciar
- * a defesa no prazo (DEF-02); o prazo só aparece se ainda estiver à frente do relógio do servidor.
+ * a defesa no prazo (DEF-02, `missedStartDeadline`): aí o título diz que o prazo para começar foi perdido, em vez
+ * de falar em nota. O prazo da nova janela só aparece se ainda estiver à frente do relógio do servidor.
  */
 export function RetryView({ state, pending, onRedo }: RetryViewProps) {
   const t = useTranslations('Defense.redo');
   const format = useFormatter();
 
   const score = state.result?.score ?? null;
+  const missedStart = state.result === null && state.missedStartDeadline;
   const values = { min: PASSING_SCORE };
   const deadlineOpen =
     Boolean(state.startDeadlineAt) &&
@@ -69,10 +71,14 @@ export function RetryView({ state, pending, onRedo }: RetryViewProps) {
         <div className="min-w-0 flex-1 basis-60">
           <span className="inline-flex h-7 items-center gap-1.5 rounded-full whitespace-nowrap bg-warn-bg px-3 text-caption font-bold text-warn">
             <WarningIcon />
-            {t('badge')}
+            {missedStart ? t('badgeMissedStart') : t('badge')}
           </span>
           <h2 className="mt-3 font-title text-title-2 leading-tight font-bold">
-            {score !== null ? t('headline', { ...values, score }) : t('headlineNoScore', values)}
+            {score !== null
+              ? t('headline', { ...values, score })
+              : missedStart
+                ? t('headlineMissedStart')
+                : t('headlineNoScore', values)}
           </h2>
           <p className="mt-3 max-w-prose text-small text-fg-muted">{t('body', values)}</p>
           {deadline ? <p className="mt-2 max-w-prose text-small text-fg-muted">{t('deadline', { deadline })}</p> : null}

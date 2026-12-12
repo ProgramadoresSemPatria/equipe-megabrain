@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { browserApi } from '@/lib/api/browser';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { browserApi, REFRESH_TIMEOUT_MS } from '@/lib/api/browser';
 import type { Schemas } from '@/lib/api/client';
 
 type Me = Schemas['Me'];
+
+/** Tempo máximo do `GET /v1/me`; estourado, cai no estado de erro com "Tentar de novo". Igual ao do refresh. */
+export const ME_TIMEOUT_MS = REFRESH_TIMEOUT_MS;
 
 export interface UseMeResult {
   /** `null` enquanto carrega ou depois de uma falha. */
@@ -25,8 +28,10 @@ export function useMe(): UseMeResult {
 
   const reload = useCallback(async () => {
     setFailed(false);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ME_TIMEOUT_MS);
     try {
-      const { data } = await browserApi().GET('/v1/me');
+      const { data } = await browserApi().GET('/v1/me', { signal: controller.signal });
       if (data) {
         setMe(data);
       } else {
@@ -34,11 +39,18 @@ export function useMe(): UseMeResult {
       }
     } catch {
       setFailed(true);
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
+  // O StrictMode (dev) monta o efeito duas vezes; a ref sobrevive e evita o `GET /v1/me` duplicado.
+  const loadedOnMount = useRef(false);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial dos dados da tela
+    if (loadedOnMount.current) {
+      return;
+    }
+    loadedOnMount.current = true;
     void reload();
   }, [reload]);
 

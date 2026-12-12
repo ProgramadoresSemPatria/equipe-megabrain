@@ -48,6 +48,7 @@
       "noteTitle": "The digital signature still matches; only the status changed.",
       "noteBody": "If in doubt, contact the person who presented the certificate."
     },
+    "evidenceUnavailable": "The evidence for this assessment is not available right now.",
     "expired": {
       "lead": "This certificate expired on {date}.",
       "note": "The score and the assessment evidence remain public for reference."
@@ -98,7 +99,13 @@
       "STEP_ACCEPTED": "Step {step} accepted at commit {sha}",
       "CHALLENGE_CLOSED": "Code challenge closed",
       "DEFENSE_DONE": "Technical defense completed with {score}",
-      "CERT_ISSUED": "Certificate issued"
+      "CERT_ISSUED": "Certificate issued",
+      "closedReason": {
+        "FINISHED": "finished by the candidate",
+        "DEADLINE": "deadline reached"
+      },
+      "closedSteps": "{done} of {total} steps done",
+      "closedSha": "final commit {sha}"
     },
     "notFound": {
       "title": "Certificate not found",
@@ -117,6 +124,7 @@
     "tracks": "Certifications",
     "certificates": "My certificates",
     "openMenu": "Open menu",
+    "skipToContent": "Skip to content",
     "closeMenu": "Close menu",
     "logout": "Log out",
     "logoutError": "Could not log out. Please try again."
@@ -130,13 +138,15 @@
     "passwordHint": "At least 8 characters",
     "submit": "Create account",
     "submitting": "Creating account…",
+    "created": "Account created. Sign in with your email and password.",
     "haveAccount": "Already have an account?",
     "login": "Sign in",
     "errors": {
-      "emailTaken": "Invalid email or password",
+      "emailTaken": "Email already registered. Sign in with your password.",
       "passwordTooShort": "The password must have at least {min} characters.",
       "invalidName": "Enter your name.",
       "invalidEmail": "Enter a valid email.",
+      "passwordRequired": "Enter your password.",
       "invalidField": "Check this field.",
       "generic": "We could not create the account. Try again."
     },
@@ -225,6 +235,8 @@
     "loading": "Loading the theory…",
     "loadError": "We couldn't load the theory.",
     "retry": "Try again",
+    "unavailable": "This track has no questions available yet. Try again later.",
+    "backToDashboard": "Back to dashboard",
     "actionError": "We couldn't complete that action. Try again.",
     "question": {
       "title": "Question {index} of {total}",
@@ -358,7 +370,8 @@
       "badge": "Admin",
       "navLabel": "Admin navigation",
       "section": "Administration",
-      "attempts": "Attempts"
+      "attempts": "Attempts",
+      "backToDashboard": "Back to dashboard"
     },
     "tracks": {
       "AI_ENGINEER": "AI Engineer",
@@ -389,6 +402,7 @@
     },
     "list": {
       "title": "Attempts",
+      "caption": "Certification attempts, with candidate, track, status, score, signals and last update",
       "count": "{total} attempts · {shown} on this page",
       "empty": "No attempts match these filters.",
       "candidate": "Candidate",
@@ -416,7 +430,28 @@
       "resume": "Resume attempt",
       "resetCooldown": "Reset cooldown",
       "revoke": "Revoke certificate",
-      "error": "Could not complete the action. Check the current state and try again."
+      "resumed": "Attempt resumed.",
+      "cooldownReset": "Cooldown reset."
+    },
+    "confirm": {
+      "cancel": "Cancel",
+      "resume": {
+        "title": "Resume this attempt?",
+        "body": "It goes back to the stage where it was paused, with the time that was left, and open technical alerts are resolved.",
+        "confirm": "Resume attempt"
+      },
+      "resetCooldown": {
+        "title": "Reset the cooldown?",
+        "body": "The candidate will be able to start a new attempt right now, without waiting for the cooldown to end.",
+        "confirm": "Reset cooldown"
+      }
+    },
+    "errors": {
+      "INVALID_TRANSITION": "The attempt is no longer paused. Check the current state.",
+      "NOT_FOUND": "Attempt or user not found. Reload the page.",
+      "FORBIDDEN": "You do not have permission for this action.",
+      "UNAUTHENTICATED": "Your session expired. Sign in again.",
+      "UNKNOWN": "Could not complete the action. Check the current state and try again."
     },
     "scores": {
       "title": "Scores",
@@ -424,6 +459,21 @@
       "challenge": "Code challenge",
       "defense": "Defense",
       "final": "Final"
+    },
+    "summary": {
+      "title": "Attempt",
+      "startedAt": "Started at",
+      "endedAt": "Ended at",
+      "inProgress": "In progress",
+      "pausedFrom": "Paused at stage",
+      "stageTries": "Tries per stage",
+      "repo": "Repository",
+      "llmCost": "AI cost",
+      "cooldownUntil": "Cooldown until"
+    },
+    "timeline": {
+      "title": "Timeline",
+      "empty": "No events recorded."
     },
     "signals": {
       "title": "Integrity signals",
@@ -471,7 +521,7 @@
       "cancel": "Cancel",
       "confirm": "Revoke certificate",
       "error": "Could not revoke. Try again.",
-      "alreadyRevoked": "This certificate was already revoked."
+      "alreadyRevoked": "This certificate was already revoked. The page was refreshed."
     }
   },
   "Challenge": {
@@ -573,7 +623,10 @@
         "failed": "failed",
         "rule": "To advance, every test in the step must pass.",
         "running": "The pipeline for the last push is running…",
-        "empty": "Push to the repository to see the step's tests."
+        "empty": "Push to the repository to see the step's tests.",
+        "queued": "The pipeline for the last push is queued…",
+        "notFound": "There is no reliable pipeline result for this push. Push again and wait.",
+        "noStepResult": "The pipeline finished, but did not bring tests for this step."
       },
       "waitingPipeline": "Waiting for the pipeline",
       "allowed": {
@@ -592,7 +645,9 @@
         "confirmButton": "Confirm and finish",
         "back": "Back"
       },
-      "actionError": "Could not complete the action. Try again."
+      "actionError": "Could not complete the action. Try again.",
+      "githubUnavailable": "GitHub did not respond and nothing was spent. Try submitting again in a moment.",
+      "closing": "Finishing the challenge…"
     },
     "decision": {
       "filesTitle": "Submission rejected: {count, plural, one {# file} other {# files}} outside the scope of step {step}",
@@ -633,6 +688,7 @@
     "loadError": "Could not load the defense.",
     "retry": "Try again",
     "actionError": "Could not complete that. Try again.",
+    "answerGone": "This question is no longer available. Your answer was not recorded. Check the current question.",
     "eyebrow": "Stage 3 of 4",
     "pageTitle": "Technical defense",
     "start": {
@@ -646,10 +702,8 @@
         "timeGeneric": "Each answer has a time limit counted on the server; it does not pause if you leave the page",
         "paste": "Pasting is disabled in the answer field",
         "content": "Technical content counts. Length, fluency and typos do not",
-        "retry": "Below 60, you get one more try with new questions",
-        "lastTry": "Below 60 again, the attempt ends and a waiting period starts before a new attempt"
+        "retry": "Below 60, you get one more try with new questions"
       },
-      "secondTry": "This is your 2nd try at the defense, with new questions about the same submitted code.",
       "begin": "Start the defense",
       "deadline": {
         "label": "Time left to start",
@@ -661,6 +715,7 @@
     "interview": {
       "title": "Question {index} of {total}",
       "interviewer": "AI interviewer",
+      "aiAvatar": "AI",
       "you": "You",
       "questionTag": "Question {index}",
       "basedOnCode": "Based on your code",
@@ -698,8 +753,11 @@
         "tries": "Tries in this stage",
         "triesValue": "{tryNumber} of {maxTries}",
         "minimum": "Minimum score"
-      }
-    }
+      },
+      "badgeMissedStart": "Deadline missed",
+      "headlineMissedStart": "The deadline to start the defense was missed."
+    },
+    "pausedError": "The attempt is paused and your answer was not recorded. Wait for it to resume to continue."
   },
   "Certificate": {
     "loading": "Loading your certificate…",
@@ -743,6 +801,10 @@
       "VALID": "Valid",
       "REVOKED": "Revoked",
       "EXPIRED": "Expired"
+    },
+    "statusNote": {
+      "REVOKED": "This certificate has been revoked and is no longer valid as proof.",
+      "EXPIRED": "This certificate is past its validity date."
     }
   },
   "Result": {
@@ -767,6 +829,8 @@
       "title": "{track} certification issued by Skillproof.",
       "body": "Final score {score}. The minimum is {finalMinimum}, with every stage at {stageMinimum} or above. Your certificate was issued and is valid until {expires}.",
       "bodyIssuing": "Final score {score}. The minimum is {finalMinimum}, with every stage at {stageMinimum} or above. Your certificate is being issued.",
+      "bodyRevoked": "Final score {score}. The minimum is {finalMinimum}, with every stage at {stageMinimum} or above. Your certificate was revoked.",
+      "bodyExpired": "Final score {score}. The minimum is {finalMinimum}, with every stage at {stageMinimum} or above. Your certificate expired on {expires}.",
       "viewCertificate": "View certificate",
       "copyLink": "Copy verification link",
       "copied": "Link copied",
@@ -794,6 +858,16 @@
       "defense": "Technical defense by criterion",
       "challenge": "Code challenge",
       "review": "AI code review"
+    },
+    "corrupted": {
+      "title": "We could not build your result.",
+      "body": "A piece of your assessment data is in an invalid format. Trying again will not fix it: contact the Skillproof team so we can correct it."
     }
+  },
+  "Paused": {
+    "title": "Attempt paused",
+    "body": "Your assessment was paused because of a technical problem; no score was lost. While it is paused, nothing can be submitted.",
+    "frozen": "Time frozen at:",
+    "notice": "The Skillproof team has been notified. The clock resumes from where it stopped when the attempt is resumed."
   }
 }

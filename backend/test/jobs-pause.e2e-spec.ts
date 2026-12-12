@@ -62,6 +62,7 @@ describe('T27 fila pg-boss com pausa por falha externa', () => {
     await prisma.adminAlert.deleteMany();
     await prisma.defenseSession.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
   });

@@ -112,8 +112,11 @@ Estados da tabela "Screens" da spec que não têm PNG também têm exemplo:
 | Desafio reprovado pela 1ª vez, pode refazer (ATT-06, CHAL-19) | `GET .../challenge` | `desafio-refazer` |
 | Teoria não iniciada | `GET .../theory` | `teoria-nao-iniciada` |
 | Teoria reprovada pela 2ª vez (ATT-07) | `GET .../theory` | `teoria-reprovada` |
-| Análise concluída ou pausada | `GET .../analysis` | `analise-concluida`, `analise-pausada` |
+| Análise concluída ou pausada | `GET .../analysis` | `analise-concluida`, `analise-pausada`, `analise-concluida-defesa-pausada` |
 | Defesa concluída | `GET .../defense` | `defesa-concluida` |
+| Defesa pausada | `GET .../defense` | `defesa-pausada` |
+| Defesa perdida por prazo, sem nota (DEF-02) | `GET .../defense` | `defesa-prazo-perdido`, `defesa-reprovada-por-prazo` |
+| Tentativa ainda sem resultado (`PENDING`) | `GET .../result` | `resultado-em-andamento` |
 | Reprovado duas vezes numa etapa | `GET .../result` | `reprovado-na-etapa` |
 | Tentativa criada | `POST /v1/attempts` | `tentativa-criada` |
 

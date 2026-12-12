@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { browserApi } from '@/lib/api/browser';
 import type { Schemas } from '@/lib/api/client';
+import { attemptRoute } from '@/lib/attempt-route';
 
 type AnalysisState = Schemas['AnalysisState'];
 
@@ -12,9 +13,7 @@ type AnalysisState = Schemas['AnalysisState'];
 export const ANALYSIS_POLL_MS = 3000;
 
 const DASHBOARD_HREF = '/dashboard';
-const DEFENSE_HREF = '/attempt/defense';
-const CHALLENGE_HREF = '/attempt/challenge';
-const RESULT_HREF = '/attempt/result';
+const ANALYSIS_HREF = '/attempt/analysis';
 const SHORT_SHA_LENGTH = 7;
 /** Posição da revisão pela IA na lista de etapas, a única que mostra "em andamento". */
 const REVIEW_STEP_INDEX = 1;
@@ -32,22 +31,15 @@ function stepTones(status: AnalysisState['status']): StepTone[] {
   return ['done', 'done', 'done'];
 }
 
-/** Próxima tela com a análise pronta, pelo `outcome` do desafio; `null` enquanto a análise não terminou. */
-function doneTarget(state: AnalysisState): string | null {
-  if (state.status !== 'DONE') {
-    return null;
-  }
-  switch (state.result?.outcome) {
-    // 1ª reprovação (ATT-06): o desafio mostra a tela de refazer.
-    case 'RETRY_AVAILABLE':
-      return CHALLENGE_HREF;
-    // 2ª reprovação (ATT-07): a tentativa terminou e o resultado mostra o motivo.
-    case 'ATTEMPT_FAILED':
-      return RESULT_HREF;
-    // Aprovado, ou sem resultado no corpo: a defesa está liberada.
-    default:
-      return DEFENSE_HREF;
-  }
+/**
+ * Para onde ir quando a tentativa já não está na análise; `null` enquanto ela está (rodando, ou pausada na própria
+ * análise). Quem diz onde a tentativa está é `attemptStatus` (e `pausedFrom`, em `PAUSED`): `status` e `result.outcome`
+ * falam só da análise e do desafio, e `DONE` segue valendo enquanto a tentativa avança para a defesa, o resultado ou
+ * a refação do desafio (`CHALLENGE`).
+ */
+function leaveTarget(state: AnalysisState): string | null {
+  const target = attemptRoute(state.attemptStatus, state.pausedFrom);
+  return target === ANALYSIS_HREF ? null : target;
 }
 
 function StepIcon({ tone }: { tone: StepTone }) {
@@ -74,7 +66,7 @@ function StepIcon({ tone }: { tone: StepTone }) {
 
 /**
  * Acompanha a análise do código (ATT-09, REV-01): analisando ou pausada por problema técnico.
- * O estado é do servidor; o web só consulta e mostra. Com a análise pronta, segue pelo `outcome` do desafio.
+ * O estado é do servidor; o web só consulta e mostra. Quando a tentativa sai da análise, segue por `attemptStatus`.
  */
 export function Analysis() {
   const t = useTranslations('Analysis');
@@ -120,19 +112,19 @@ export function Analysis() {
     void load();
   }, [load]);
 
-  const running = state?.status === 'RUNNING';
+  // Também consulta com a análise pausada: o admin retoma a tentativa e a tela precisa seguir sozinha.
+  const target = state ? leaveTarget(state) : null;
+  const polling = state !== null && target === null && state.status !== 'DONE';
   useEffect(() => {
-    if (!running) {
+    if (!polling) {
       return;
     }
     const timer = setTimeout(() => {
       void load(true).finally(() => setPolls((count) => count + 1));
     }, ANALYSIS_POLL_MS);
     return () => clearTimeout(timer);
-  }, [running, state, polls, load]);
+  }, [polling, state, polls, load]);
 
-  // Com a análise pronta, o `outcome` decide entre defesa, refazer o desafio ou resultado.
-  const target = state ? doneTarget(state) : null;
   const done = target !== null;
   useEffect(() => {
     if (target) {

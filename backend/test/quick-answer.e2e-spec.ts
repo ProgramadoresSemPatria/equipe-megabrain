@@ -16,6 +16,7 @@ const bank = Array.from({ length: 40 }, (_, i) => ({
     tags: [],
   },
 }));
+import { signupSession } from './support/helpers';
 
 describe('T35 sinal de resposta logo depois de voltar à aba', () => {
   let app: INestApplication;
@@ -30,6 +31,7 @@ describe('T35 sinal de resposta logo depois de voltar à aba', () => {
     await prisma.adminAlert.deleteMany();
     await prisma.defenseSession.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
     await prisma.question.deleteMany();
@@ -44,9 +46,7 @@ describe('T35 sinal de resposta logo depois de voltar à aba', () => {
   beforeEach(async () => {
     await clean();
     await prisma.question.createMany({ data: bank });
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     const attempt = await request(app.getHttpServer()).post('/v1/attempts').set('Cookie', session).send({ track: 'FULL_STACK' });
     attemptId = attempt.body.id;

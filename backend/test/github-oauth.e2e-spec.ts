@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
 import nock from 'nock';
 import request from 'supertest';
@@ -11,6 +12,7 @@ const TOKEN_KEY = Buffer.from(process.env.GITHUB_TOKEN_KEY!, 'base64');
 function cookieHeader(cookies: string[]): string {
   return cookies.map((c) => c.split(';')[0]).join('; ');
 }
+import { signupSession } from './support/helpers';
 
 describe('T26 conectar GitHub (OAuth)', () => {
   let app: INestApplication;
@@ -28,11 +30,10 @@ describe('T26 conectar GitHub (OAuth)', () => {
   beforeEach(async () => {
     await prisma.githubAccount.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = cookieHeader(res.get('Set-Cookie') ?? []);
     userId = res.body.user.id;
   });
@@ -50,8 +51,11 @@ describe('T26 conectar GitHub (OAuth)', () => {
   });
 
   /** Inicia o OAuth e devolve o `state` e o cookie de sessão + state. */
-  async function connect(): Promise<{ state: string; cookies: string }> {
-    const res = await request(app.getHttpServer()).get('/v1/github/connect').set('Cookie', session);
+  async function connect(returnTo?: string): Promise<{ state: string; cookies: string }> {
+    const res = await request(app.getHttpServer())
+      .get('/v1/github/connect')
+      .query(returnTo === undefined ? {} : { returnTo })
+      .set('Cookie', session);
     const state = new URL(res.headers.location!).searchParams.get('state')!;
     return { state, cookies: `${session}; ${cookieHeader(res.get('Set-Cookie') ?? [])}` };
   }
@@ -106,6 +110,7 @@ describe('T26 conectar GitHub (OAuth)', () => {
   it.each([
     ['negado pelo usuário', (state: string) => ({ error: 'access_denied', state })],
     ['state diferente do cookie', () => ({ code: 'good-code', state: 'forjado' })],
+    ['state ausente', () => ({ code: 'good-code' })],
     ['troca do code falha', (state: string) => ({ code: 'bad-code', state })],
   ])('GH-03 OAuth %s: conta segue sem vínculo e redireciona com GITHUB_OAUTH_FAILED', async (_case, query) => {
     nock('https://github.com').post('/login/oauth/access_token').optionally().reply(200, { error: 'bad_verification_code' });
@@ -140,5 +145,126 @@ describe('T26 conectar GitHub (OAuth)', () => {
     expect(res.headers.location).toBe('http://localhost:3000/dashboard?github=error&code=GITHUB_IN_USE');
     expect(await prisma.githubAccount.findUnique({ where: { userId } })).toBeNull();
     expect((await prisma.githubAccount.findUniqueOrThrow({ where: { userId: other.id } })).login).toBe('ana-dev');
+  });
+  it('GH-03 sem state o callback redireciona (nunca 400) e não troca o code no GitHub', async () => {
+    const exchange = nock('https://github.com').post('/login/oauth/access_token').reply(200, {});
+    const { cookies } = await connect();
+
+    const res = await callback(cookies, { code: 'good-code' });
+
+    expect(res.status).toBe(302);
+    expect(exchange.isDone()).toBe(false);
+    expect(await prisma.githubAccount.count()).toBe(0);
+  });
+
+  describe('sessão expirada no callback (access token de 15 min)', () => {
+    async function expiredSession(): Promise<string> {
+      const token = await app.get(JwtService).signAsync({ sub: userId, role: 'USER' }, { expiresIn: -60 });
+      return `access_token=${token}`;
+    }
+
+    it('redireciona ao login com next apontando a falha, sem vazar state, code nem token, e não vincula', async () => {
+      const exchange = nock('https://github.com').post('/login/oauth/access_token').reply(200, {});
+      const { state } = await connect();
+
+      const res = await callback(await expiredSession(), { code: 'good-code', state });
+
+      expect(res.status).toBe(302);
+      expect(res.headers['content-type']).not.toMatch(/json/);
+      const location = new URL(res.headers.location!);
+      expect(location.origin + location.pathname).toBe('http://localhost:3000/login');
+      expect(location.searchParams.get('next')).toBe('/dashboard?github=error&code=GITHUB_OAUTH_FAILED');
+      for (const secret of [state, 'good-code', 'gho_secret', 'access_token']) {
+        expect(res.headers.location).not.toContain(secret);
+      }
+      expect(exchange.isDone()).toBe(false);
+      expect(await prisma.githubAccount.count()).toBe(0);
+      const cleared = (res.get('Set-Cookie') ?? []).find((c) => c.startsWith('github_oauth_state=;'));
+      expect(cleared).toBeDefined();
+    });
+
+    it('sem cookie de sessão também redireciona ao login', async () => {
+      const res = await request(app.getHttpServer()).get('/v1/github/callback').query({ code: 'good-code', state: 'x' });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(
+        'http://localhost:3000/login?next=%2Fdashboard%3Fgithub%3Derror%26code%3DGITHUB_OAUTH_FAILED',
+      );
+    });
+
+    it('mantém o returnTo aceito no next do login', async () => {
+      const { state, cookies } = await connect('/attempt/challenge');
+      const expired = `${await expiredSession()}; ${cookies.split('; ').filter((c) => !c.startsWith('access_token=') && !c.startsWith('refresh_token=')).join('; ')}`;
+
+      const res = await callback(expired, { code: 'good-code', state });
+
+      expect(new URL(res.headers.location!).searchParams.get('next')).toBe(
+        '/attempt/challenge?github=error&code=GITHUB_OAUTH_FAILED',
+      );
+    });
+  });
+
+  describe('returnTo', () => {
+    it.each(['/dashboard', '/tracks', '/attempt/challenge'])('sucesso volta para %s', async (path) => {
+      mockGithub({ id: 4242, login: 'ana-dev' });
+      const { state, cookies } = await connect(path);
+
+      const res = await callback(cookies, { code: 'good-code', state });
+
+      expect(res.headers.location).toBe(`http://localhost:3000${path}?github=connected`);
+    });
+
+    it('falha e GITHUB_IN_USE também voltam para o returnTo', async () => {
+      const { state, cookies } = await connect('/attempt/challenge');
+
+      const denied = await callback(cookies, { error: 'access_denied', state });
+
+      expect(denied.headers.location).toBe('http://localhost:3000/attempt/challenge?github=error&code=GITHUB_OAUTH_FAILED');
+    });
+
+    it('returnTo viaja só em cookie HttpOnly, nunca na URL do GitHub', async () => {
+      const res = await request(app.getHttpServer()).get('/v1/github/connect').query({ returnTo: '/tracks' }).set('Cookie', session);
+
+      expect(res.headers.location).not.toContain('tracks');
+      const cookie = (res.get('Set-Cookie') ?? []).find((c) => c.startsWith('github_oauth_return_to='))!;
+      expect(cookie).toContain('github_oauth_return_to=%2Ftracks');
+      expect(cookie).toMatch(/HttpOnly/i);
+    });
+
+    it('sem returnTo o comportamento segue em /dashboard e nenhum cookie de retorno é gravado', async () => {
+      const res = await request(app.getHttpServer()).get('/v1/github/connect').set('Cookie', session);
+
+      expect((res.get('Set-Cookie') ?? []).some((c) => c.startsWith('github_oauth_return_to=') && !c.startsWith('github_oauth_return_to=;'))).toBe(false);
+    });
+
+    it.each([
+      'https://evil.com',
+      '//evil.com',
+      '/\\evil.com',
+      'javascript:alert(1)',
+      '/dashboard/../admin',
+      '/dashboard?next=//evil.com',
+      '/admin',
+    ])('recusa returnTo malicioso %j: ignora e pousa em /dashboard', async (malicious) => {
+      mockGithub({ id: 4242, login: 'ana-dev' });
+      const connectRes = await request(app.getHttpServer()).get('/v1/github/connect').query({ returnTo: malicious }).set('Cookie', session);
+      expect(connectRes.status).toBe(302);
+      expect((connectRes.get('Set-Cookie') ?? []).some((c) => c.startsWith('github_oauth_return_to=') && !c.startsWith('github_oauth_return_to=;'))).toBe(false);
+      const state = new URL(connectRes.headers.location!).searchParams.get('state')!;
+      const cookies = `${session}; ${cookieHeader(connectRes.get('Set-Cookie') ?? [])}`;
+
+      const res = await callback(cookies, { code: 'good-code', state });
+
+      expect(res.headers.location).toBe('http://localhost:3000/dashboard?github=connected');
+    });
+
+    it('cookie de retorno adulterado no cliente também é recusado no callback', async () => {
+      mockGithub({ id: 4242, login: 'ana-dev' });
+      const { state, cookies } = await connect();
+
+      const res = await callback(`${cookies}; github_oauth_return_to=${encodeURIComponent('//evil.com')}`, { code: 'good-code', state });
+
+      expect(res.headers.location).toBe('http://localhost:3000/dashboard?github=connected');
+    });
   });
 });

@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
+import { signupSession } from './support/helpers';
 
 describe('T34 registro de sinais de integridade', () => {
   let app: INestApplication;
@@ -16,6 +17,7 @@ describe('T34 registro de sinais de integridade', () => {
     await prisma.adminAlert.deleteMany();
     await prisma.defenseSession.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
   }
@@ -27,9 +29,7 @@ describe('T34 registro de sinais de integridade', () => {
 
   beforeEach(async () => {
     await clean();
-    const res = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const res = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     session = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     const attempt = await request(app.getHttpServer()).post('/v1/attempts').set('Cookie', session).send({ track: 'FULL_STACK' });
     attemptId = attempt.body.id;
@@ -96,6 +96,7 @@ describe('T34 registro de sinais de integridade', () => {
   });
 
   it('404 sem tentativa ativa', async () => {
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     expect((await send({ kind: 'TAB_SWITCH', stage: 'THEORY', at })).status).toBe(404);
   });

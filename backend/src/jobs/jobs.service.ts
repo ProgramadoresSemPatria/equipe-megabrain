@@ -65,7 +65,9 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         if (retryable && retry < delays.length) {
           await this.boss.send(queue, { ...job.data, retry: retry + 1 }, { startAfter: delays[retry]! });
         } else {
-          await this.pauser.pause(job.data.attemptId, alertKind, `${queue}: ${error instanceof Error ? error.message : String(error)}`);
+          // Falha que não é do serviço externo deste worker (ex.: envio do job seguinte) traz o próprio tipo de alerta.
+          const own = (error as { alertKind?: unknown } | null)?.alertKind;
+          await this.pauser.pause(job.data.attemptId, typeof own === 'string' ? own : alertKind, `${queue}: ${error instanceof Error ? error.message : String(error)}`);
         }
         throw error;
       }

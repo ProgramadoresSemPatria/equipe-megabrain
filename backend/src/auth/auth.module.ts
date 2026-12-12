@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { SigningKeyService } from '../certificates/signing-key.service';
 import { APP_CONFIG } from '../config/config.module';
 import type { AppConfig } from '../config/config';
 import { LOGIN_RATE_LIMIT_MAX_ATTEMPTS, LOGIN_RATE_LIMIT_TTL_MS } from './domain/login-rate-limit';
@@ -29,7 +30,8 @@ import { SignupService } from './signup.service';
     ThrottlerModule.forRoot({ throttlers: [{ ttl: LOGIN_RATE_LIMIT_TTL_MS, limit: LOGIN_RATE_LIMIT_MAX_ATTEMPTS }] }),
   ],
   controllers: [SignupController, SessionController, MeController],
-  providers: [HashingService, SessionService, SignupService, JwtAuthGuard, AdminGuard, RefreshTokenCleanupService, LoginThrottlerGuard],
-  exports: [JwtModule, JwtAuthGuard, AdminGuard],
+  providers: [HashingService, SessionService, SignupService, JwtAuthGuard, AdminGuard, RefreshTokenCleanupService, LoginThrottlerGuard, SigningKeyService],
+  // `SigningKeyService` aqui (e não via CertificatesModule, que importa o AuthModule) evita o ciclo de módulos: é sem estado e só deriva a chave pública.
+  exports: [JwtModule, JwtAuthGuard, AdminGuard, SigningKeyService],
 })
 export class AuthModule {}

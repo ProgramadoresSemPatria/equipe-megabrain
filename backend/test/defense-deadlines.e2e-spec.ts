@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp } from '../src/create-app';
 import { scheduleDefenseAnswer, scheduleDefenseStart } from '../src/defense/defense-deadlines';
 import { JobsService } from '../src/jobs/jobs.service';
-import { CANDIDATE_FILES, FakeCodeSource, nockAi, questionResponse, resetDb, seedDefense, useCodeSource, waitFor } from './support/helpers';
+import { CANDIDATE_FILES, FakeCodeSource, nockAi, questionResponse, resetDb, seedDefense, useCodeSource, waitFor, signupSession } from './support/helpers';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -28,7 +28,7 @@ describe('T51 prazos da defesa', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     useCodeSource(app, new FakeCodeSource(CANDIDATE_FILES));
@@ -69,7 +69,8 @@ describe('T51 prazos da defesa', () => {
     const res = await get();
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: 'RETRY_AVAILABLE', tryNumber: 1, startedAt: null, result: null, totalQuestions: 6 });
+    // Sem nota, mas distinguível de "ainda sem tentativa encerrada": a 1ª foi perdida por prazo (DEF-02).
+    expect(res.body).toMatchObject({ status: 'RETRY_AVAILABLE', tryNumber: 1, startedAt: null, result: null, missedStartDeadline: true, paused: null, totalQuestions: 6 });
     expect(Date.parse(res.body.startDeadlineAt) - Date.parse(res.body.unlockedAt)).toBe(24 * HOUR);
     expect(Date.parse(res.body.startDeadlineAt)).toBeGreaterThan(Date.now() + 23 * HOUR);
     const [first, second] = await sessions();
@@ -85,7 +86,7 @@ describe('T51 prazos da defesa', () => {
 
     const res = await get();
 
-    expect(res.body).toMatchObject({ status: 'FAILED', tryNumber: 2 });
+    expect(res.body).toMatchObject({ status: 'FAILED', tryNumber: 2, result: null, missedStartDeadline: true });
     expect(await attemptNow()).toMatchObject({ status: 'FAILED', defenseTries: 2 });
     expect((await attemptNow()).endedAt).not.toBeNull();
     expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).cooldownUntil!.getTime()).toBeGreaterThan(Date.now() + 2 * 24 * HOUR);

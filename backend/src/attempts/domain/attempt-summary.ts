@@ -54,7 +54,7 @@ const STAGE_OF: Partial<Record<AttemptStatus, Stage>> = {
 
 // ATT-09/ATT-10: sem coluna pausedAt; em PAUSED a última escrita na Attempt é a própria pausa.
 // O prazo ativo é o mais próximo de vencer entre os congelados.
-function pausedInfo(attempt: AttemptRecord): NonNullable<AttemptSummary['paused']> {
+export function pausedInfo(attempt: Pick<AttemptRecord, 'frozenDeadlines' | 'updatedAt'>): NonNullable<AttemptSummary['paused']> {
   const frozen = (attempt.frozenDeadlines ?? []) as FrozenDeadline[];
   const remaining = frozen.map((d) => d.remainingMs);
   return {

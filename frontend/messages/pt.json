@@ -48,6 +48,7 @@
       "noteTitle": "A assinatura digital continua conferindo; o que mudou foi o status.",
       "noteBody": "Em caso de dúvida, fale com quem apresentou o certificado."
     },
+    "evidenceUnavailable": "As evidências desta avaliação não estão disponíveis no momento.",
     "expired": {
       "lead": "A validade deste certificado terminou em {date}.",
       "note": "A nota e as evidências da avaliação continuam públicas para consulta."
@@ -98,7 +99,13 @@
       "STEP_ACCEPTED": "Etapa {step} aceita no commit {sha}",
       "CHALLENGE_CLOSED": "Code challenge encerrado",
       "DEFENSE_DONE": "Defesa técnica concluída com {score}",
-      "CERT_ISSUED": "Certificado emitido"
+      "CERT_ISSUED": "Certificado emitido",
+      "closedReason": {
+        "FINISHED": "finalizado pelo candidato",
+        "DEADLINE": "prazo esgotado"
+      },
+      "closedSteps": "{done} de {total} etapas concluídas",
+      "closedSha": "commit final {sha}"
     },
     "notFound": {
       "title": "Certificado não encontrado",
@@ -117,6 +124,7 @@
     "tracks": "Certificações",
     "certificates": "Meus certificados",
     "openMenu": "Abrir menu",
+    "skipToContent": "Pular para o conteúdo",
     "closeMenu": "Fechar menu",
     "logout": "Sair",
     "logoutError": "Não foi possível sair. Tente novamente."
@@ -130,13 +138,15 @@
     "passwordHint": "Mínimo de 8 caracteres",
     "submit": "Criar conta",
     "submitting": "Criando conta…",
+    "created": "Conta criada. Entre com o seu e-mail e a sua senha.",
     "haveAccount": "Já tem conta?",
     "login": "Entrar",
     "errors": {
-      "emailTaken": "E-mail ou senha inválidos",
+      "emailTaken": "E-mail já cadastrado. Entre com a sua senha.",
       "passwordTooShort": "A senha precisa ter no mínimo {min} caracteres.",
       "invalidName": "Informe o seu nome.",
       "invalidEmail": "Informe um e-mail válido.",
+      "passwordRequired": "Informe a sua senha.",
       "invalidField": "Confira este campo.",
       "generic": "Não foi possível criar a conta. Tente novamente."
     },
@@ -225,6 +235,8 @@
     "loading": "Carregando a teoria…",
     "loadError": "Não foi possível carregar a teoria.",
     "retry": "Tentar de novo",
+    "unavailable": "Esta trilha ainda não tem questões disponíveis. Tente mais tarde.",
+    "backToDashboard": "Voltar ao painel",
     "actionError": "Não foi possível concluir a ação. Tente de novo.",
     "question": {
       "title": "Questão {index} de {total}",
@@ -358,7 +370,8 @@
       "badge": "Admin",
       "navLabel": "Navegação do admin",
       "section": "Administração",
-      "attempts": "Tentativas"
+      "attempts": "Tentativas",
+      "backToDashboard": "Voltar ao painel"
     },
     "tracks": {
       "AI_ENGINEER": "AI Engineer",
@@ -389,6 +402,7 @@
     },
     "list": {
       "title": "Tentativas",
+      "caption": "Tentativas de certificação, com candidato, trilha, status, nota, sinais e última atualização",
       "count": "{total} tentativas · {shown} nesta página",
       "empty": "Nenhuma tentativa com esses filtros.",
       "candidate": "Candidato",
@@ -416,7 +430,28 @@
       "resume": "Retomar tentativa",
       "resetCooldown": "Zerar carência",
       "revoke": "Revogar certificado",
-      "error": "Não foi possível concluir a ação. Veja o estado atual e tente de novo."
+      "resumed": "Tentativa retomada.",
+      "cooldownReset": "Carência zerada."
+    },
+    "confirm": {
+      "cancel": "Cancelar",
+      "resume": {
+        "title": "Retomar esta tentativa?",
+        "body": "Ela volta para a etapa em que foi pausada, com o tempo que restava, e os alertas técnicos abertos são resolvidos.",
+        "confirm": "Retomar tentativa"
+      },
+      "resetCooldown": {
+        "title": "Zerar a carência?",
+        "body": "O candidato poderá iniciar uma nova tentativa agora, sem esperar o fim da carência.",
+        "confirm": "Zerar carência"
+      }
+    },
+    "errors": {
+      "INVALID_TRANSITION": "A tentativa não está mais pausada. Veja o estado atual.",
+      "NOT_FOUND": "Tentativa ou usuário não encontrado. Recarregue a página.",
+      "FORBIDDEN": "Você não tem permissão para esta ação.",
+      "UNAUTHENTICATED": "Sua sessão expirou. Entre de novo.",
+      "UNKNOWN": "Não foi possível concluir a ação. Veja o estado atual e tente de novo."
     },
     "scores": {
       "title": "Notas",
@@ -424,6 +459,21 @@
       "challenge": "Code challenge",
       "defense": "Defesa",
       "final": "Final"
+    },
+    "summary": {
+      "title": "Tentativa",
+      "startedAt": "Iniciada em",
+      "endedAt": "Encerrada em",
+      "inProgress": "Em andamento",
+      "pausedFrom": "Pausada na etapa",
+      "stageTries": "Tentativas por etapa",
+      "repo": "Repositório",
+      "llmCost": "Custo de IA",
+      "cooldownUntil": "Carência até"
+    },
+    "timeline": {
+      "title": "Linha do tempo",
+      "empty": "Nenhum evento registrado."
     },
     "signals": {
       "title": "Sinais de integridade",
@@ -471,7 +521,7 @@
       "cancel": "Cancelar",
       "confirm": "Revogar certificado",
       "error": "Não foi possível revogar. Tente de novo.",
-      "alreadyRevoked": "Este certificado já foi revogado."
+      "alreadyRevoked": "Este certificado já estava revogado. A tela foi atualizada."
     }
   },
   "Challenge": {
@@ -573,7 +623,10 @@
         "failed": "falhou",
         "rule": "Para avançar, todos os testes da etapa precisam passar.",
         "running": "O pipeline do último push está rodando…",
-        "empty": "Faça um push no repositório para ver os testes da etapa."
+        "empty": "Faça um push no repositório para ver os testes da etapa.",
+        "queued": "O pipeline do último push está na fila…",
+        "notFound": "Não há resultado confiável do pipeline para este push. Faça um novo push e aguarde.",
+        "noStepResult": "O pipeline terminou, mas não trouxe testes desta etapa."
       },
       "waitingPipeline": "Aguardando pipeline",
       "allowed": {
@@ -592,7 +645,9 @@
         "confirmButton": "Confirmar e finalizar",
         "back": "Voltar"
       },
-      "actionError": "Não foi possível concluir a ação. Tente de novo."
+      "actionError": "Não foi possível concluir a ação. Tente de novo.",
+      "githubUnavailable": "O GitHub não respondeu e nada foi gasto. Tente enviar de novo em instantes.",
+      "closing": "Encerrando o desafio…"
     },
     "decision": {
       "filesTitle": "Envio recusado: {count, plural, one {# arquivo fora do escopo} other {# arquivos fora do escopo}} da etapa {step}",
@@ -633,6 +688,7 @@
     "loadError": "Não foi possível carregar a defesa.",
     "retry": "Tentar de novo",
     "actionError": "Não foi possível concluir. Tente de novo.",
+    "answerGone": "Esta pergunta não está mais disponível. A resposta não foi registrada. Confira a pergunta atual.",
     "eyebrow": "Etapa 3 de 4",
     "pageTitle": "Defesa técnica",
     "start": {
@@ -646,10 +702,8 @@
         "timeGeneric": "Cada resposta tem tempo limitado, contado no servidor; ele não pausa se você sair da página",
         "paste": "Colar está desativado no campo de resposta",
         "content": "Conta o conteúdo técnico. Tamanho, fluência e erros de digitação não",
-        "retry": "Abaixo de 60, você tem mais uma tentativa com perguntas novas",
-        "lastTry": "Abaixo de 60 de novo, a tentativa termina e começa uma espera antes de uma nova tentativa"
+        "retry": "Abaixo de 60, você tem mais uma tentativa com perguntas novas"
       },
-      "secondTry": "Esta é a sua 2ª tentativa na defesa, com perguntas novas sobre o mesmo código entregue.",
       "begin": "Começar a defesa",
       "deadline": {
         "label": "Prazo para começar",
@@ -661,6 +715,7 @@
     "interview": {
       "title": "Pergunta {index} de {total}",
       "interviewer": "Entrevistador IA",
+      "aiAvatar": "IA",
       "you": "Você",
       "questionTag": "Pergunta {index}",
       "basedOnCode": "Baseada no seu código",
@@ -698,8 +753,11 @@
         "tries": "Tentativas nesta etapa",
         "triesValue": "{tryNumber} de {maxTries}",
         "minimum": "Nota mínima"
-      }
-    }
+      },
+      "badgeMissedStart": "Prazo perdido",
+      "headlineMissedStart": "O prazo para começar a defesa foi perdido."
+    },
+    "pausedError": "A tentativa está pausada e a resposta não foi registrada. Aguarde a retomada para continuar."
   },
   "Certificate": {
     "loading": "Carregando o certificado…",
@@ -743,6 +801,10 @@
       "VALID": "Válido",
       "REVOKED": "Revogado",
       "EXPIRED": "Expirado"
+    },
+    "statusNote": {
+      "REVOKED": "Este certificado foi revogado e não vale mais como comprovação.",
+      "EXPIRED": "Este certificado passou da validade."
     }
   },
   "Result": {
@@ -767,6 +829,8 @@
       "title": "Certificação {track} emitida pelo Skillproof.",
       "body": "Nota final {score}. O mínimo é {finalMinimum}, com todas as etapas a partir de {stageMinimum}. Seu certificado foi emitido e vale até {expires}.",
       "bodyIssuing": "Nota final {score}. O mínimo é {finalMinimum}, com todas as etapas a partir de {stageMinimum}. Seu certificado está sendo emitido.",
+      "bodyRevoked": "Nota final {score}. O mínimo é {finalMinimum}, com todas as etapas a partir de {stageMinimum}. Seu certificado foi revogado.",
+      "bodyExpired": "Nota final {score}. O mínimo é {finalMinimum}, com todas as etapas a partir de {stageMinimum}. Seu certificado venceu em {expires}.",
       "viewCertificate": "Ver certificado",
       "copyLink": "Copiar link de verificação",
       "copied": "Link copiado",
@@ -794,6 +858,16 @@
       "defense": "Defesa técnica por critério",
       "challenge": "Code challenge",
       "review": "Revisão de código pela IA"
+    },
+    "corrupted": {
+      "title": "Não foi possível montar o seu resultado.",
+      "body": "Um dado da sua avaliação está em formato inválido. Tentar de novo não resolve: fale com a equipe do Skillproof para corrigirmos."
     }
+  },
+  "Paused": {
+    "title": "Tentativa pausada",
+    "body": "Sua avaliação foi pausada por um problema técnico; nenhuma nota foi perdida. Enquanto durar a pausa, não é possível enviar nada.",
+    "frozen": "Tempo congelado:",
+    "notice": "A equipe do Skillproof foi avisada. O prazo volta a correr de onde parou quando a tentativa for retomada."
   }
 }

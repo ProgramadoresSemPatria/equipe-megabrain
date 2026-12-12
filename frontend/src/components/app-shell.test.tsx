@@ -138,3 +138,22 @@ describe('AppShell, botão Sair', () => {
     expect(screen.getByRole('button', { name: 'Sair' })).toBeEnabled();
   });
 });
+
+describe('AppShell, link de salto', () => {
+  it('é o primeiro elemento focável (primeiro Tab) e ativá-lo move o foco para o conteúdo principal', async () => {
+    await renderShell();
+    // O jsdom não move o foco com Tab: o primeiro Tab cai no primeiro focável na ordem do documento.
+    const firstTabStop = document.querySelector<HTMLElement>('a[href], button:not([disabled]), [tabindex="0"]');
+    const skip = screen.getByRole('link', { name: 'Pular para o conteúdo' });
+    expect(firstTabStop).toBe(skip);
+    skip.focus();
+    expect(skip).toHaveFocus();
+
+    fireEvent.click(skip);
+
+    const main = screen.getByRole('main');
+    expect(main).toHaveFocus();
+    expect(main).toHaveAttribute('tabindex', '-1');
+    expect(main).toContainElement(screen.getByText('Conteúdo da tela'));
+  });
+});

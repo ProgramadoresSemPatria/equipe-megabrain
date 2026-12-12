@@ -34,6 +34,7 @@ def model_output() -> dict[str, Any]:
         del criterion["maxScore"]
     for key in ("score", "omittedFiles", "usage"):
         del output[key]
+    output["criteria"] = {criterion.pop("id"): criterion for criterion in output["criteria"]}
     return output
 
 
@@ -146,7 +147,9 @@ def test_502_leva_o_codigo_da_falha_do_claude(
 
 def test_502_para_saida_invalida_do_modelo(client: TestClient) -> None:
     broken = model_output()
-    broken["criteria"] = broken["criteria"][:3]
+    broken["criteria"]["CORRECTNESS"]["citations"] = [
+        {"path": "src/inexistente.py", "startLine": 1, "endLine": 1}
+    ]
     use_llm(FakeLLM([broken], usage=USAGE))
 
     response = client.post("/v1/review", json=REQUEST_EXAMPLE)

@@ -63,6 +63,11 @@ export class IntegrityService {
     return true;
   }
 
+  /** INT-02: um commit concentra mais de 80% das linhas alteradas do diff final. Só registra; nunca muda nota. */
+  recordConcentratedCommit(attemptId: string, detail: { sha: string; percent: number }): Promise<void> {
+    return this.write(this.prisma, attemptId, 'CONCENTRATED_COMMIT', 'CHALLENGE', detail);
+  }
+
   /** O sinal e `hasIntegritySignals` (filtro ADM-01) mudam na mesma transação. */
   private async write(db: PrismaService, attemptId: string, kind: SignalKind, stage: Stage, detail: Record<string, unknown>) {
     await db.$transaction([

@@ -9,6 +9,7 @@ function cookieValue(cookies: string[], name: string): string | undefined {
   const line = cookies.find((c) => c.startsWith(`${name}=`));
   return line?.split(';')[0]?.split('=')[1];
 }
+import { signupSession } from './support/helpers';
 
 describe('issue #59: limpeza de refresh tokens revogados/expirados', () => {
   let app: INestApplication;
@@ -23,11 +24,10 @@ describe('issue #59: limpeza de refresh tokens revogados/expirados', () => {
 
   beforeEach(async () => {
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
-    await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
   });
 
   afterAll(async () => {

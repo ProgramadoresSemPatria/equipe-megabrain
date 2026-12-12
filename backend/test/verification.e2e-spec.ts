@@ -7,7 +7,7 @@ import { canonicalize, hashPayload, signPayload } from '../src/certificates/doma
 import { SigningKeyService } from '../src/certificates/signing-key.service';
 import { IssueService } from '../src/certificates/issue.service';
 import { createApp } from '../src/create-app';
-import { FINAL_SHA, resetDb, seedDefense, storedEvaluation, turn } from './support/helpers';
+import { FINAL_SHA, resetDb, seedDefense, storedEvaluation, turn, signupSession } from './support/helpers';
 
 const HOUR = 3_600_000;
 const STARTED_AT = new Date(Date.now() - 3 * HOUR);
@@ -28,10 +28,10 @@ describe('T56 verificação pública', () => {
     await app.init();
     await resetDb(prisma);
     const server = app.getHttpServer();
-    await request(server).post('/v1/auth/signup').send({ name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
+    await signupSession(app, { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
     await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
     adminCookie = cookiesOf(await request(server).post('/v1/auth/login').send({ email: 'admin@example.com', password: 'correct-horse-9' }));
-    const owner = await request(server).post('/v1/auth/signup').send({ name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' });
+    const owner = await signupSession(app, { name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' });
     ownerId = owner.body.user.id;
   });
 
@@ -177,6 +177,26 @@ describe('T56 verificação pública', () => {
     ]);
   });
 
+  it('VER-09 e VER-11 THEORY_DONE, REPO_CREATED e CHALLENGE_CLOSED saem com o mínimo e sem questões nem sinais de integridade', async () => {
+    const sensitive = { questionIds: ['q-secreta-1'], tabSwitches: 4, integrity: { kind: 'TAB_SWITCH' } };
+    await prisma.timelineEvent.createMany({
+      data: [
+        { attemptId, kind: 'THEORY_DONE', at: new Date(Date.now() - 3 * HOUR), data: { score: 87, ...sensitive } },
+        { attemptId, kind: 'REPO_CREATED', at: new Date(Date.now() - 2 * HOUR), data: { repoUrl: 'https://github.com/ana/repo-secreto', ...sensitive } },
+        { attemptId, kind: 'CHALLENGE_CLOSED', at: new Date(Date.now() - HOUR), data: { reason: 'FINISHED', finalSha: FINAL_SHA, stepsDone: 3, ...sensitive } },
+      ],
+    });
+
+    const res = await verify();
+
+    const byKind = (kind: string) => res.body.evidence.timeline.find((e: { kind: string }) => e.kind === kind).data;
+    expect(byKind('THEORY_DONE')).toEqual({ score: 87 });
+    expect(byKind('REPO_CREATED')).toBeNull();
+    expect(byKind('CHALLENGE_CLOSED')).toEqual({ reason: 'FINISHED', finalSha: FINAL_SHA, stepsDone: 3 });
+    const timeline = JSON.stringify(res.body.evidence.timeline).toLowerCase();
+    for (const leak of ['questionids', 'q-secreta', 'tabswitches', 'integrity', 'repo-secreto']) expect(timeline).not.toContain(leak);
+  });
+
   it('VER-09 mostra a linha do tempo com horários do servidor, em ordem, incluindo a emissão', async () => {
     const { timeline } = (await verify()).body.evidence;
 
@@ -184,6 +204,53 @@ describe('T56 verificação pública', () => {
     expect(timeline[0].at).toBe(STARTED_AT.toISOString());
     const cert = await prisma.certificate.findUniqueOrThrow({ where: { code } });
     expect(timeline[2].at).toBe(cert.issuedAt.toISOString());
+  });
+
+  it('VER-09 e VER-11 a linha do tempo repassa só os campos permitidos de cada evento, nunca um sinal de integridade', async () => {
+    await prisma.timelineEvent.create({
+      data: { attemptId, kind: 'STEP_ACCEPTED', at: new Date(Date.now() - HOUR), data: { step: 2, sha: FINAL_SHA, tabSwitches: 7, integrity: { kind: 'TAB_SWITCH' } } },
+    });
+
+    const res = await verify();
+
+    expect(res.body.evidence.timeline.find((e: { data: { step?: number } | null }) => e.data?.step === 2).data).toEqual({ step: 2, sha: FINAL_SHA });
+    const body = JSON.stringify(res.body).toLowerCase();
+    for (const leak of ['tabswitches', 'integrity']) expect(body).not.toContain(leak);
+  });
+
+  it('VER-09 a linha do tempo pública não mostra tipos de evento fora do contrato', async () => {
+    await prisma.timelineEvent.create({ data: { attemptId, kind: 'TAB_SWITCH', at: new Date(Date.now() - HOUR), data: { questionIndex: 4 } } });
+
+    const { timeline } = (await verify()).body.evidence;
+
+    expect(timeline.map((e: { kind: string }) => e.kind)).toEqual(['ATTEMPT_STARTED', 'STEP_ACCEPTED', 'CERT_ISSUED']);
+  });
+
+  it.each([
+    ['sem a sessão de teoria', () => prisma.theorySession.deleteMany({ where: { attemptId } })],
+    ['sem a sessão de defesa', () => prisma.defenseSession.deleteMany({ where: { attemptId } })],
+    ['sem o code review', () => prisma.codeReview.deleteMany({ where: { challengeRun: { attemptId } } })],
+  ])('VER-13 tentativa aprovada %s não derruba a verificação: devolve o cabeçalho e evidence null', async (_name, removeData) => {
+    await removeData();
+
+    const res = await verify();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ code, status: 'VALID', name: 'Ana Ribeiro', finalScore: 83, signature: { valid: true }, evidence: null });
+  });
+
+  it.each([
+    ['avaliação da defesa', () => prisma.defenseSession.updateMany({ where: { attemptId }, data: { evaluation: { score: 'x' } } })],
+    ['turnos da defesa', () => prisma.defenseSession.updateMany({ where: { attemptId }, data: { turns: { nao: 'lista' } } })],
+    ['critérios do code review', () => prisma.codeReview.updateMany({ where: { challengeRun: { attemptId } }, data: { criteria: { items: 'x' } } })],
+    ['respostas da teoria', () => prisma.theorySession.updateMany({ where: { attemptId }, data: { answers: { nao: 'lista' } } })],
+  ])('VER-13 %s em formato inválido não derruba a verificação: cabeçalho com evidence null', async (_name, corrupt) => {
+    await corrupt();
+
+    const res = await verify();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ code, status: 'VALID', signature: { valid: true }, evidence: null });
   });
 
   it('VER-10 da teoria mostra só a nota e a contagem, nunca as questões', async () => {

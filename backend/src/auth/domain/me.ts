@@ -1,4 +1,5 @@
 import type { AttemptSummary } from '../../attempts/domain/attempt-summary';
+import { certificateStatus } from '../../certificates/domain/status';
 import { canStartAttempt, type Track } from '../../attempts/domain/eligibility';
 
 // Monta a resposta `Me` do contrato (signup/login/me). Signup e login não
@@ -57,7 +58,7 @@ export function buildMe(user: MeUser, now: Date, state: MeState = {}): Me {
     certificate: cert && {
       code: cert.code,
       track: cert.track,
-      status: cert.revokedAt ? 'REVOKED' : cert.expiresAt > now ? 'VALID' : 'EXPIRED',
+      status: certificateStatus(cert, true, now),
       issuedAt: cert.issuedAt.toISOString(),
       expiresAt: cert.expiresAt.toISOString(),
       finalScore: cert.finalScore,

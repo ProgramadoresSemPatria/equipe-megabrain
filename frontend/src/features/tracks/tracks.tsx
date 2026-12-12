@@ -3,9 +3,11 @@
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
+import { useGithubReturn } from '@/hooks/use-github-return';
 import { useMe } from '@/hooks/use-me';
 import { browserApi } from '@/lib/api/browser';
 import type { Schemas } from '@/lib/api/client';
+import { type GithubReturn, githubConnectHref } from '@/lib/github';
 import { notifyError } from '@/lib/notify';
 
 type Track = Schemas['Track'];
@@ -15,8 +17,8 @@ const TRACKS: readonly Track[] = ['AI_ENGINEER', 'FULL_STACK', 'DATA_ENGINEER'];
 /** A API recusa a criação (ATT-02, ATT-03, ATT-05); o dashboard já sabe mostrar cada caso. */
 const BLOCKED_CODES = new Set(['ATTEMPT_ALREADY_ACTIVE', 'COOLDOWN_ACTIVE', 'ALREADY_CERTIFIED']);
 
-/** Início do OAuth do GitHub (GH-01): navegação do navegador, não `fetch`; o Next repassa `/api` à API. */
-const GITHUB_CONNECT_HREF = '/api/v1/github/connect';
+/** Depois do OAuth o callback devolve a pessoa a esta tela (`returnTo`), onde o aviso do resultado aparece. */
+const GITHUB_CONNECT_HREF = githubConnectHref('/tracks');
 
 /** Quando a API recusa a criação, o dashboard já sabe mostrar cada caso. */
 const DASHBOARD_HREF = '/dashboard';
@@ -27,10 +29,11 @@ const THEORY_HREF = '/attempt/theory';
 const STEPS = ['theory', 'challenge', 'defense', 'certificate'] as const;
 
 /** Lê o `/v1/me` (`useMe`), deixa escolher a trilha e cria a tentativa (ATT-01, GH-03, GH-04, CHAL-01). */
-export function Tracks() {
+export function Tracks({ github }: { github?: GithubReturn }) {
   const t = useTranslations('Tracks');
   const router = useRouter();
   const { me, failed, reload } = useMe();
+  useGithubReturn(github);
   const [track, setTrack] = useState<Track>('AI_ENGINEER');
   const [pending, setPending] = useState(false);
 
@@ -101,15 +104,22 @@ export function Tracks() {
               value={value}
               checked={track === value}
               onChange={() => setTrack(value)}
+              aria-labelledby={`track-${value}-name`}
+              aria-describedby={`track-${value}-description`}
               className="sr-only"
             />
-            <span className="font-title text-title-3 leading-tight font-bold">
+            <span
+              id={`track-${value}-name`}
+              className="font-title text-title-3 leading-tight font-bold"
+            >
               {t(`options.${value}.name`)}
             </span>
             <span className="w-fit rounded-control bg-purple-tag px-2.5 py-1 text-caption font-semibold text-lilac-soft">
               {t(`options.${value}.stack`)}
             </span>
-            <span className="text-small text-fg-muted">{t(`options.${value}.description`)}</span>
+            <span id={`track-${value}-description`} className="text-small text-fg-muted">
+              {t(`options.${value}.description`)}
+            </span>
           </label>
         ))}
       </fieldset>

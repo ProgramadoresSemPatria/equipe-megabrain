@@ -29,6 +29,15 @@ function derefExample(example: { value?: unknown; $ref?: string }): any {
   return example.value;
 }
 
+// Headers por `$ref` (`components.headers`) vão inline: o documento gerado pelo Nest não tem essa seção.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function derefHeaders(headers: Record<string, any> | undefined) {
+  if (!headers) return undefined;
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, header]) => [name, header.$ref ? officialContract.components.headers[(header.$ref as string).replace('#/components/headers/', '')] : header]),
+  );
+}
+
 export function requestExample(path: string, method: 'get' | 'post', key: string): unknown {
   return derefExample(officialContract.paths[path][method].requestBody.content['application/json'].examples[key]);
 }
@@ -65,7 +74,7 @@ export function ApiContract(path: string, method: 'get' | 'post') {
   const operation = officialContract.paths[path][method];
   const responses = Object.keys(operation.responses).map((status) => {
     const response = resolveResponse(path, method, status);
-    return ApiResponse({ status: Number(status), description: response.description, headers: response.headers, content: withExamples(response.content) });
+    return ApiResponse({ status: Number(status), description: response.description, headers: derefHeaders(response.headers), content: withExamples(response.content) });
   });
   // Parâmetros por `$ref` (ex.: `Page`, `AttemptId`) vêm de `components.parameters`. Os de path também
   // são declarados aqui: sem isso o Nest documenta só `type: string` a partir do `@Param`, sem o formato do contrato.

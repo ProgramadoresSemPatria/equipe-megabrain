@@ -715,7 +715,7 @@ T88 → T89
 
 #### T23: Cadastro
 
-**What**: `POST /v1/auth/signup` com argon2id e códigos de erro.
+**What**: `POST /v1/auth/signup` com argon2id e códigos de erro. Responde `201` sem corpo e sem cookies: não abre sessão, quem entra é o `POST /v1/auth/login` (AD-010).
 **Where**: `backend/src/auth/signup.controller.ts`
 **Depends on**: T22
 **Reuses**: T5
@@ -1001,8 +1001,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] Integração com nock para cada método, incluindo erro 422 e rate limit
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] Integração com nock para cada método, incluindo erro 422 e rate limit
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: integration
 **Gate**: full
@@ -1022,8 +1022,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: um teste por requisito, incluindo falha na criação do webhook sem prazo iniciado
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: um teste por requisito, incluindo falha na criação do webhook sem prazo iniciado
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1043,8 +1043,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: HMAC inválido → 401; push dentro e fora do prazo; force-push não muda etapa já concluída
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: HMAC inválido → 401; push dentro e fora do prazo; force-push não muda etapa já concluída
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1064,8 +1064,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: um teste por requisito; nenhuma escrita no repositório depois do commit de configuração
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: um teste por requisito; nenhuma escrita no repositório depois do commit de configuração
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1085,8 +1085,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: run rodando → aguardando; run concluído reavalia; sem run em 10 min → não encontrado
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: run rodando → aguardando; run concluído reavalia; sem run em 10 min → não encontrado
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1106,8 +1106,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: finalizar e prazo vencido fixam o último SHA no prazo; commit com 81% das linhas gera o sinal e com 80% não
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: finalizar e prazo vencido fixam o último SHA no prazo; commit com 81% das linhas gera o sinal e com 80% não
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1127,8 +1127,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: cada status de etapa aparece com os dados do contrato
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: cada status de etapa aparece com os dados do contrato
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1148,8 +1148,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: 2ª tentativa com seed e repo diferentes
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: 2ª tentativa com seed e repo diferentes
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1257,12 +1257,14 @@ T88 → T89
 
 **Done when**:
 
-- [ ] Script imprime a ordem esperada e a obtida; decisão Haiku/Sonnet registrada no `context.md`
+- [x] Script imprime a ordem esperada e a obtida; decisão Haiku/Sonnet registrada no `context.md`
 
 **Tests**: none
 **Gate**: build
 
 **Commit**: `feat(ai): eval de qualidade dos avaliadores`
+
+**Status (2026-12-11)**: o eval rodou com a API real (`claude-haiku-5-5`, 3 execuções por solução) e imprimiu as duas ordens; a última rodada saiu igual à esperada (Spearman 1,00, 0 falhas, US$ 0,05). A revisão fica no Haiku 5.5 (`context.md`, "Eval do Haiku, T48"). O eval achou 10% de saídas inválidas, com critério faltando ou repetido; a saída do Claude passou a ter os critérios em chaves fixas, nos dois avaliadores, e as falhas foram a 0 em 80 revisões. O script e as soluções são do PR #19.
 
 ---
 
@@ -1426,8 +1428,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: um teste por requisito; payload adulterado → assinatura inválida
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: um teste por requisito; payload adulterado → assinatura inválida
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1764,7 +1766,7 @@ T88 → T89
 
 #### T72: Tela de cadastro
 
-**What**: Formulário com as mensagens de e-mail duplicado ("E-mail ou senha inválidos", sem revelar a conta) e senha curta, e o painel "Antes de começar". O cabeçalho público fica em `frontend/src/components/public-header.tsx` e o formulário em `frontend/src/features/signup/signup-form.tsx`.
+**What**: Formulário com as mensagens de e-mail duplicado ("E-mail já cadastrado. Entre com a sua senha.") e senha curta, que leva ao `/login` com um aviso de sucesso depois de criar a conta (AD-010), e o painel "Antes de começar". O cabeçalho público fica em `frontend/src/components/public-header.tsx` e o formulário em `frontend/src/features/signup/signup-form.tsx`.
 **Where**: `frontend/src/app/signup/page.tsx`
 **Depends on**: T71
 **Reuses**: tela 02 do design
@@ -2071,7 +2073,7 @@ T88 → T89
 
 **Done when**:
 
-- [ ] As três imagens constroem e sobem localmente
+- [x] As três imagens constroem e sobem localmente
 
 **Tests**: none
 **Gate**: build
@@ -2131,8 +2133,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: admin do seed acessa rotas de admin
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: admin do seed acessa rotas de admin
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -2152,8 +2154,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e falha se faltar uma operação do YAML
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e falha se faltar uma operação do YAML
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -2164,11 +2166,11 @@ T88 → T89
 
 ## Checks
 
-**C1** - WHEN um visitante envia nome, e-mail válido e senha com 8 ou mais caracteres THEN o sistema SHALL criar a conta e autenticar o usuário (AUTH-01, AC 1)
+**C1** - WHEN um visitante envia nome, e-mail válido e senha com 8 ou mais caracteres THEN o sistema SHALL criar a conta sem abrir sessão, e o frontend SHALL levar o usuário ao login para entrar com a senha (AUTH-01, AC 1)
 Proof: run api-e2e | ✓ AUTH-01
 Proof: run web | ✓ AUTH-01
 
-**C2** - IF o e-mail já está cadastrado THEN o sistema SHALL recusar o cadastro com a mensagem "E-mail já cadastrado" e a tela de cadastro SHALL mostrar apenas "E-mail ou senha inválidos", sem revelar quais e-mails têm conta (AUTH-02, AC 2)
+**C2** - IF o e-mail já está cadastrado THEN o sistema SHALL recusar o cadastro com a mensagem "E-mail já cadastrado. Entre com a sua senha." (AUTH-02, AC 2)
 Proof: run api-e2e | ✓ AUTH-02
 Proof: run web | ✓ AUTH-02
 

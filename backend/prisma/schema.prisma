@@ -189,11 +189,14 @@ model ChallengeRun {
 }
 
 model Push {
-  id             String   @id @default(uuid())
-  challengeRunId String
-  sha            String
-  receivedAt     DateTime @default(now()) // horário do servidor (CHAL-08)
-  afterDeadline  Boolean
+  id                String    @id @default(uuid())
+  challengeRunId    String
+  sha               String
+  receivedAt        DateTime  @default(now()) // horário do servidor (CHAL-08)
+  afterDeadline     Boolean
+  // lastPush.pipeline (só informativo): visão do run de grade.yml deste SHA, lida da API do GitHub (AD-003).
+  pipeline          Json?
+  pipelineCheckedAt DateTime? // quando o GitHub foi lido; leitura mais antiga não sobrescreve a mais nova
 
   challengeRun ChallengeRun @relation(fields: [challengeRunId], references: [id])
 
@@ -210,6 +213,7 @@ model StepSubmission {
   testResults    Json? // por teste: nome, passou (VER-07)
   workflowRunId  BigInt?
   runCreatedAt   DateTime?
+  runRejection   String? // REJECTED_RUN/IGNORED_LATE: o run não provou nenhum teste, apesar de testResults trazer tudo reprovado
   createdAt      DateTime         @default(now())
   decidedAt      DateTime?
 

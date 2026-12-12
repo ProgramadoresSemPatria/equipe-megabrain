@@ -104,6 +104,41 @@ describe('tela de login', () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
   });
 
+  it.each([
+    // Valores que o callback do OAuth manda quando a sessão caiu no meio (GH-03); chegam já decodificados.
+    ['/dashboard?github=error&code=GITHUB_OAUTH_FAILED'],
+    ['/tracks?github=error&code=GITHUB_OAUTH_FAILED'],
+    ['/attempt/challenge?github=error&code=GITHUB_OAUTH_FAILED'],
+  ])('GH-03 depois de entrar volta para %s, com a query do retorno do OAuth', async (next) => {
+    fetchMock.mockResolvedValue(Response.json(ME));
+    await renderLogin({ next });
+
+    fillAndSubmit();
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith(next));
+  });
+
+  it.each([
+    ['https://evil.example/dashboard?github=error&code=GITHUB_OAUTH_FAILED'],
+    ['//evil.example/dashboard?github=error&code=GITHUB_OAUTH_FAILED'],
+    ['///evil.example?github=error'],
+    ['/\\evil.example/dashboard?github=error'],
+    ['/dashboard?github=error&code=X\\evil'],
+    ['\\\\evil.example\\dashboard?github=error'],
+    ['/\t/evil.example?github=error'],
+    ['/.//evil.example?github=error'],
+    ['javascript:alert(1)//?github=error'],
+    ['dashboard?github=error&code=GITHUB_OAUTH_FAILED'],
+    ['?github=error&code=GITHUB_OAUTH_FAILED'],
+  ])('GH-03 um next malicioso com query (%j) não vira redirect aberto e leva ao dashboard', async (next) => {
+    fetchMock.mockResolvedValue(Response.json(ME));
+    await renderLogin({ next });
+
+    fillAndSubmit();
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+  });
+
   it('AUTH-05 credenciais erradas mostram "E-mail ou senha incorretos" e não saem da tela', async () => {
     fetchMock.mockResolvedValue(problem(401, 'INVALID_CREDENTIALS'));
     await renderLogin();

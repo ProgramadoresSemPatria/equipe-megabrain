@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { DomainError } from '../common/domain-error';
+import { PrismaService } from '../prisma/prisma.service';
 import type { AccessTokenClaims } from './domain/tokens';
 
 declare module 'express' {
@@ -31,12 +32,23 @@ export class JwtAuthGuard implements CanActivate {
   }
 }
 
-/** ADM-05: exige `role=ADMIN` no access token já verificado por `JwtAuthGuard`. */
+/**
+ * A `role` do JWT só vale até o token expirar (15 min); rebaixar um admin não derruba o token. Por isso a role
+ * que decide acesso de admin é a de agora, lida do banco por id (chave primária), só nas rotas de admin.
+ */
+export async function isAdminNow(prisma: PrismaService, userId: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+  return user?.role === 'ADMIN';
+}
+
+/** ADM-05: exige que o usuário do token (já verificado por `JwtAuthGuard`) seja `ADMIN` agora, não só quando o token foi emitido. */
 @Injectable()
 export class AdminGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
-    if (req.user?.role !== 'ADMIN') {
+    if (!req.user || !(await isAdminNow(this.prisma, req.user.sub))) {
       throw new DomainError(403, 'FORBIDDEN', 'Acesso restrito a administradores');
     }
     return true;

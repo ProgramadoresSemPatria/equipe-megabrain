@@ -1,3 +1,4 @@
+import { certificateStatus } from '../../certificates/domain/status';
 import type { AttemptStatus, SignalKind, Stage, Track } from '@prisma/client';
 
 type Json = Record<string, unknown>;
@@ -35,14 +36,6 @@ const REF_KEYS = ['questionIndex', 'turnIndex'] as const;
 
 const iso = (date: Date) => date.toISOString();
 const byTime = <T>(time: (item: T) => Date) => (a: T, b: T) => time(a).getTime() - time(b).getTime();
-
-// Status exibido no detalhe do admin: revogado vence vencido. A T21 (`certificateStatus`) passa a
-// responder por isso, e por `INVALID_SIGNATURE`, quando existir; o `CertificateStatus` do contrato
-// do admin só tem estes três valores.
-function certificateStatus(certificate: { expiresAt: Date; revokedAt: Date | null }, now: Date): 'VALID' | 'REVOKED' | 'EXPIRED' {
-  if (certificate.revokedAt) return 'REVOKED';
-  return certificate.expiresAt.getTime() <= now.getTime() ? 'EXPIRED' : 'VALID';
-}
 
 function summarizeSignals(signals: AttemptDetailSource['signals']) {
   const groups = new Map<string, AttemptDetailSource['signals']>();
@@ -83,7 +76,8 @@ export function buildAttemptDetail(source: AttemptDetailSource, now: Date) {
     scores: { theory: source.theoryScore, challenge: source.challengeScore, defense: source.defenseScore, final: source.finalScore },
     certificate: source.certificate && {
       code: source.certificate.code,
-      status: certificateStatus(source.certificate, now),
+      // `expiresAt` já vem do payload assinado (loader); o contrato do admin só tem VALID, REVOKED e EXPIRED.
+      status: certificateStatus(source.certificate, true, now) as 'VALID' | 'REVOKED' | 'EXPIRED',
       revokedAt: source.certificate.revokedAt ? iso(source.certificate.revokedAt) : null,
       revokeReason: source.certificate.revokeReason,
     },

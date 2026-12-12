@@ -6,6 +6,7 @@ import { createApp } from '../src/create-app';
 
 const CODE = 'SKP-7F3K-Q9DM';
 const REASON = 'Defesa feita por outra pessoa, confirmada pelo candidato.';
+import { signupSession } from './support/helpers';
 
 describe('T59 revogar certificado', () => {
   let app: INestApplication;
@@ -13,11 +14,13 @@ describe('T59 revogar certificado', () => {
   let adminCookie: string;
   let userCookie: string;
 
-  async function clean() {
+  // O admin do teste sobrevive à limpeza entre os testes: o AdminGuard confere a role no banco, então o usuário do token precisa existir.
+  async function clean(all = false) {
     await prisma.certificate.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: all ? {} : { role: { not: 'ADMIN' } } });
   }
 
   const cookiesOf = (res: request.Response) => (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
@@ -45,19 +48,19 @@ describe('T59 revogar certificado', () => {
   beforeAll(async () => {
     app = await createApp();
     await app.init();
-    await clean();
+    await clean(true);
     // Um login só por papel: o limite de login por IP barra um por teste. O access token não
     // depende da linha do usuário, então continua valendo depois da limpeza do beforeEach.
-    await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
+    await signupSession(app, { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
     await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
     adminCookie = cookiesOf(await request(app.getHttpServer()).post('/v1/auth/login').send({ email: 'admin@example.com', password: 'correct-horse-9' }));
-    userCookie = cookiesOf(await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Comum', email: 'comum@example.com', password: 'correct-horse-9' }));
+    userCookie = cookiesOf(await signupSession(app, { name: 'Comum', email: 'comum@example.com', password: 'correct-horse-9' }));
   });
 
-  beforeEach(clean);
+  beforeEach(() => clean());
 
   afterAll(async () => {
-    await clean();
+    await clean(true);
     await app.close();
     await prisma.$disconnect();
   });

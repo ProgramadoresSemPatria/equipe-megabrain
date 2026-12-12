@@ -37,10 +37,11 @@ function problem(status: number, code: string) {
   );
 }
 
-async function renderTracks() {
+async function renderTracks(search: { github?: string; code?: string } = {}) {
+  const page = await TracksPage({ searchParams: Promise.resolve(search) });
   render(
     <NextIntlClientProvider locale="pt" messages={await getMessages('pt')}>
-      <TracksPage />
+      {page}
     </NextIntlClientProvider>,
   );
 }
@@ -57,6 +58,8 @@ describe('escolha da trilha', () => {
   afterEach(() => {
     fetchMock.mockReset();
     vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.success).mockClear();
+    window.history.replaceState(null, '', '/');
     push.mockReset();
     replace.mockReset();
     vi.unstubAllGlobals();
@@ -71,6 +74,17 @@ describe('escolha da trilha', () => {
     expect(screen.getByRole('radio', { name: /Data Engineer/ })).not.toBeChecked();
   });
 
+  it('cada radio tem como nome acessível o título da trilha e a descrição como apoio', async () => {
+    fetchMock.mockResolvedValue(Response.json(COM_GITHUB));
+    await renderTracks();
+
+    const ai = await screen.findByRole('radio', { name: 'AI Engineer' });
+    expect(ai).toHaveAccessibleDescription(/Teoria sobre LLMs, RAG e avaliação/);
+    expect(screen.getByRole('radio', { name: 'Full Stack Engineer' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Data Engineer' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /AI_ENGINEER|FULL_STACK|DATA_ENGINEER/ })).not.toBeInTheDocument();
+  });
+
   it('GH-01 sem GitHub conectado avisa e leva ao início do OAuth', async () => {
     fetchMock.mockResolvedValue(Response.json(SEM_GITHUB));
     await renderTracks();
@@ -78,8 +92,32 @@ describe('escolha da trilha', () => {
     expect(await screen.findByText('GitHub não conectado')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Conectar GitHub' })).toHaveAttribute(
       'href',
-      '/api/v1/github/connect',
+      '/api/v1/github/connect?returnTo=%2Ftracks',
     );
+  });
+
+  it('GH-02 o retorno ?github=connected mostra o aviso e limpa a query', async () => {
+    window.history.replaceState(null, '', '/tracks?github=connected');
+    fetchMock.mockResolvedValue(Response.json(COM_GITHUB));
+    await renderTracks({ github: 'connected' });
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('GitHub conectado.', expect.anything()));
+    expect(window.location.search).toBe('');
+    expect(window.location.pathname).toBe('/tracks');
+  });
+
+  it.each([
+    ['GITHUB_OAUTH_FAILED', 'Não foi possível conectar ao GitHub'],
+    ['GITHUB_IN_USE', 'Esta conta do GitHub já está em uso.'],
+  ])('GH-03 o retorno ?github=error&code=%s mostra o aviso de erro e limpa a query', async (code, message) => {
+    window.history.replaceState(null, '', `/tracks?github=error&code=${code}`);
+    fetchMock.mockResolvedValue(Response.json(SEM_GITHUB));
+    await renderTracks({ github: 'error', code });
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining(message), expect.anything()));
+    expect(window.location.search).toBe('');
+    // Segue com o link para tentar outra vez.
+    expect(await screen.findByRole('link', { name: 'Conectar GitHub' })).toBeInTheDocument();
   });
 
   it('com GitHub conectado não mostra o aviso', async () => {

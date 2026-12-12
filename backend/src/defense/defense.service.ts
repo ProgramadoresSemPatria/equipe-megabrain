@@ -1,11 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Attempt, DefenseSession } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import type { SendOptions } from 'pg-boss';
 import { AI_CLIENT } from '../ai-client/ai-client.module';
 import { unwrapAi } from '../ai-client/call';
 import type { AiClient, AiSchemas } from '../ai-client/client';
 import { LlmBudgetService } from '../ai-client/llm-budget.service';
 import { transition } from '../attempts/domain/attempt-state';
+import { pausedInfo } from '../attempts/domain/attempt-summary';
 import { MAX_STAGE_TRIES, registerStageFailure } from '../attempts/domain/stage-tries';
 import { currentAttempt } from '../attempts/user-state';
 import { DomainError } from '../common/domain-error';
@@ -44,6 +46,13 @@ export interface QuestionJobData extends AttemptJob {
   locale?: Locale;
 }
 
+/**
+ * O envio do job seguinte pode falhar depois do commit (rede, deploy). Os envios e a releitura do estado usam a mesma chave:
+ * enquanto o job existe a releitura não duplica; se o envio se perdeu, ela reenfileira. A janela cobre a cadeia de retries da IA
+ * (1 + 3 tentativas de até 120 s mais o backoff de 2/8/32 s), para a releitura não pagar a IA duas vezes.
+ */
+const REDRIVE_WINDOW_SECONDS = 600;
+const once = (key: string): SendOptions => ({ singletonKey: key, singletonSeconds: REDRIVE_WINDOW_SECONDS });
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 const turnsOf = (session: DefenseSession) => session.turns as unknown as StoredTurn[];
 
@@ -87,6 +96,7 @@ export class DefenseService {
     const attempt = await this.prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });
     const session = await this.lastSession(attempt.id);
     if (!session) throw new DomainError(409, 'STAGE_NOT_AVAILABLE', 'Etapa ainda não liberada', { status: attempt.status });
+    await this.redrive(attempt, session, locale);
     return this.view(attempt, session, locale, now);
   }
 
@@ -167,17 +177,17 @@ export class DefenseService {
     return ok;
   }
 
-  private async enqueueQuestion(attemptId: string, sessionId: string, index: number, locale: Locale) {
+  private async enqueueQuestion(attemptId: string, sessionId: string, index: number, locale: Locale, options: SendOptions = once(`${DEFENSE_QUESTION_QUEUE}:${sessionId}:${index}`)) {
     try {
-      await this.jobs.send<QuestionJobData>(DEFENSE_QUESTION_QUEUE, { attemptId, sessionId, index, locale });
+      await this.jobs.send<QuestionJobData>(DEFENSE_QUESTION_QUEUE, { attemptId, sessionId, index, locale }, options);
     } catch (error) {
       this.logger.error(`falha ao enfileirar ${DEFENSE_QUESTION_QUEUE}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  private async enqueueEvaluate(attemptId: string, sessionId: string) {
+  private async enqueueEvaluate(attemptId: string, sessionId: string, options: SendOptions = once(`${DEFENSE_EVALUATE_QUEUE}:${sessionId}`)) {
     try {
-      await this.jobs.send<EvaluateJobData>(DEFENSE_EVALUATE_QUEUE, { attemptId, sessionId });
+      await this.jobs.send<EvaluateJobData>(DEFENSE_EVALUATE_QUEUE, { attemptId, sessionId }, options);
     } catch (error) {
       this.logger.error(`falha ao enfileirar ${DEFENSE_EVALUATE_QUEUE}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -280,7 +290,12 @@ export class DefenseService {
   async evaluate({ attemptId, sessionId }: EvaluateJobData): Promise<void> {
     const attempt = await this.prisma.attempt.findUnique({ where: { id: attemptId } });
     const session = await this.prisma.defenseSession.findUnique({ where: { id: sessionId } });
-    if (attempt?.status !== 'EVALUATING' || !session || session.finishedAt) return;
+    if (attempt?.status !== 'EVALUATING' || !session) return;
+    if (session.finishedAt) {
+      // Avaliada e aprovada, mas o `results.finalize` não entrou na fila (o envio falhou ou o processo caiu): o reenvio deste job conserta.
+      if ((session.score ?? 0) >= PASS_MARK) await this.sendFinalize(attemptId);
+      return;
+    }
     const turns = turnsOf(session);
     if (!allTurnsClosed(turns, session.totalQuestions)) return;
 
@@ -326,15 +341,42 @@ export class DefenseService {
       await tx.user.update({ where: { id: attempt.userId }, data: { cooldownUntil: failure.cooldownUntil } });
     });
     if (retry) await scheduleDefenseStart(this.jobs, retry);
-    else if (evaluation.score >= PASS_MARK) await this.enqueueFinalize(attemptId);
+    // Sem engolir o erro: o job falha, o reenvio manual (2/8/32 s) cai no ramo acima e, esgotado, a tentativa pausa com alerta.
+    else if (evaluation.score >= PASS_MARK) await this.sendFinalize(attemptId);
+  }
+
+  /** Envio do `results.finalize` a partir do job de avaliação: a falha sobe com o próprio alerta (não é a IA que caiu). */
+  private async sendFinalize(attemptId: string) {
+    try {
+      await this.jobs.send(RESULTS_FINALIZE_QUEUE, { attemptId }, once(`${RESULTS_FINALIZE_QUEUE}:${attemptId}`));
+    } catch (error) {
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { alertKind: 'RESULTS_JOB_FAILED' });
+    }
   }
 
   /** Defesa aprovada: o resultado final (RES-01..03) decide `APPROVED` ou `FAILED`. */
-  private async enqueueFinalize(attemptId: string) {
+  private async enqueueFinalize(attemptId: string, options: SendOptions = {}) {
     try {
-      await this.jobs.send(RESULTS_FINALIZE_QUEUE, { attemptId });
+      await this.jobs.send(RESULTS_FINALIZE_QUEUE, { attemptId }, options);
     } catch (error) {
       this.logger.error(`falha ao enfileirar ${RESULTS_FINALIZE_QUEUE}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /**
+   * Na leitura: se a sessão espera um job que nunca entrou na fila (o envio falhou depois do commit), reenfileira.
+   * Mesma ideia de `expireDue`: o estado que o candidato lê não fica preso a um envio perdido.
+   */
+  private async redrive(attempt: Attempt, session: DefenseSession, locale: Locale): Promise<void> {
+    const turns = turnsOf(session);
+    if (attempt.status === 'EVALUATING') {
+      if (!session.finishedAt && allTurnsClosed(turns, session.totalQuestions)) return this.enqueueEvaluate(attempt.id, session.id);
+      if (session.finishedAt && (session.score ?? 0) >= PASS_MARK) return this.enqueueFinalize(attempt.id, once(`${RESULTS_FINALIZE_QUEUE}:${attempt.id}`));
+      return;
+    }
+    if (attempt.status === 'DEFENSE' && session.startedAt && !session.finishedAt && !openTurn(turns) && !allTurnsClosed(turns, session.totalQuestions)) {
+      // A 1ª pergunta ainda não tem turno que guarde o idioma: vale o da leitura, como em `start`.
+      await this.enqueueQuestion(attempt.id, session.id, turns.length, turns.length ? sessionLocale(turns) : locale);
     }
   }
 
@@ -353,9 +395,9 @@ export class DefenseService {
     if (openTurn(turns)) {
       if (session.answerDeadlineAt) await scheduleDefenseAnswer(this.jobs, session, session.answerDeadlineAt);
     } else if (allTurnsClosed(turns, session.totalQuestions)) {
-      await this.enqueueEvaluate(attemptId, session.id);
+      await this.enqueueEvaluate(attemptId, session.id, {});
     } else {
-      await this.enqueueQuestion(attemptId, session.id, turns.length, sessionLocale(turns));
+      await this.enqueueQuestion(attemptId, session.id, turns.length, sessionLocale(turns), {});
     }
   }
 
@@ -369,6 +411,8 @@ export class DefenseService {
       scored?.finishedAt && scored.score !== null
         ? { score: scored.score, passed: scored.score >= 60, outcome: outcomeOf(scored.score, scored.tryNumber) }
         : null;
+    // DEF-02: a tentativa encerrada sem ter começado (janela de 24 h vencida) não tem avaliação, logo não tem nota.
+    const missedStartDeadline = Boolean(scored?.finishedAt && !scored.startedAt);
 
     return {
       status,
@@ -386,10 +430,16 @@ export class DefenseService {
         answeredAt,
         expired,
       })),
-      current: open && session.answerDeadlineAt ? { index: open.index, question: open.question, anchor: open.anchor, deadlineAt: session.answerDeadlineAt.toISOString() } : null,
+      // ATT-10: pausada, o prazo fica congelado e vem `null` (o tempo que restava está em `GET /v1/me`); a pergunta continua visível.
+      current:
+        open && session.answerDeadlineAt
+          ? { index: open.index, question: open.question, anchor: open.anchor, deadlineAt: attempt.status === 'PAUSED' ? null : session.answerDeadlineAt.toISOString() }
+          : null,
       generatingQuestion: status === 'IN_PROGRESS' && !open,
       rubric: DEFENSE_RUBRIC.map(({ id, label, weight }) => ({ id, label: label[locale], weight })),
       result,
+      missedStartDeadline,
+      paused: attempt.status === 'PAUSED' ? { ...pausedInfo(attempt), pausedFrom: attempt.pausedFrom } : null,
       serverTime: now.toISOString(),
     };
   }

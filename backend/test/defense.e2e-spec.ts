@@ -4,7 +4,7 @@ import nock from 'nock';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/create-app';
-import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, questionResponse, resetDb, seedDefense, useCodeSource, waitFor } from './support/helpers';
+import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, questionResponse, resetDb, seedDefense, turn, useCodeSource, waitFor, signupSession } from './support/helpers';
 
 // Cada pergunta passa por um job (~1 s de polling do pg-boss): o fluxo de 6 perguntas passa dos 5 s padrão.
 vi.setConfig({ testTimeout: 60_000 });
@@ -25,7 +25,7 @@ describe('T50 conduzir a defesa', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     useCodeSource(app, new FakeCodeSource({ ...CANDIDATE_FILES, 'src/huge.py': 'x = 1\n' }));
@@ -67,7 +67,7 @@ describe('T50 conduzir a defesa', () => {
     const res = await get();
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: 'AWAITING_START', tryNumber: 0, maxTries: 2, startedAt: null, totalQuestions: 6, turns: [], current: null, generatingQuestion: false, result: null });
+    expect(res.body).toMatchObject({ status: 'AWAITING_START', tryNumber: 0, maxTries: 2, startedAt: null, totalQuestions: 6, turns: [], current: null, generatingQuestion: false, result: null, missedStartDeadline: false, paused: null });
     expect(Date.parse(res.body.startDeadlineAt) - Date.parse(res.body.unlockedAt)).toBe(86_400_000);
     expect(res.body.rubric.map((r: { id: string; weight: number }) => [r.id, r.weight])).toEqual([
       ['CODE_UNDERSTANDING', 0.25],
@@ -160,6 +160,21 @@ describe('T50 conduzir a defesa', () => {
     expect(Date.parse(reloaded.body.current.deadlineAt)).toBeGreaterThan(Date.parse(reloaded.body.serverTime));
   });
 
+  it('ATT-10 com a tentativa pausada o GET segue 200 com a conversa e traz a pausa; sem pausa, `paused` é null', async () => {
+    await begin({
+      attempt: { status: 'PAUSED', pausedFrom: 'EVALUATING', frozenDeadlines: [] },
+      defense: { startedAt: new Date(Date.now() - 600_000), totalQuestions: 3, currentIndex: 3, turns: [turn(1, 'answered'), turn(2, 'answered'), turn(3, 'expired')] },
+    });
+
+    const res = await get();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: 'EVALUATING', tryNumber: 1, current: null, missedStartDeadline: false });
+    expect(res.body.turns).toHaveLength(3);
+    expect(res.body.paused).toEqual({ since: expect.any(String), frozenRemainingSeconds: null, pausedFrom: 'EVALUATING' });
+    expect((await start()).status).toBe(409);
+  });
+
   it('DEF-03 sem a defesa liberada responde 409; iniciar de novo não reinicia a conversa', async () => {
     await prisma.attempt.create({ data: { userId, track: 'AI_ENGINEER', status: 'CHALLENGE' } });
     const early = await get();
@@ -169,7 +184,7 @@ describe('T50 conduzir a defesa', () => {
     expect((await answer(1)).status).toBe(409);
 
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     await begin();
@@ -202,5 +217,23 @@ describe('T50 conduzir a defesa', () => {
     expect((await http().post(`/v1/admin/attempts/${attemptId}/resume`).set('Cookie', admin)).status).toBe(200);
 
     expect((await waitQuestion(1)).current.question).toBe('Pergunta 1 sobre o código?');
+  });
+
+  it('ATT-10 com a tentativa pausada a pergunta segue visível e o prazo vem null; ao retomar volta o prazo', async () => {
+    await begin();
+    nockAi().post('/v1/defense/question').reply(200, questionResponse(1));
+    await start();
+    const open = await waitQuestion(1);
+    expect(typeof open.current.deadlineAt).toBe('string');
+
+    await prisma.attempt.update({ where: { id: attemptId }, data: { status: 'PAUSED', pausedFrom: 'DEFENSE' } });
+    const paused = await get();
+
+    expect(paused.status).toBe(200);
+    expect(paused.body).toMatchObject({ status: 'IN_PROGRESS', current: { index: 1, question: 'Pergunta 1 sobre o código?', deadlineAt: null } });
+    expect((await answer(1)).body).toMatchObject({ code: 'ATTEMPT_PAUSED' });
+
+    await prisma.attempt.update({ where: { id: attemptId }, data: { status: 'DEFENSE', pausedFrom: null } });
+    expect(typeof (await get()).body.current.deadlineAt).toBe('string');
   });
 });

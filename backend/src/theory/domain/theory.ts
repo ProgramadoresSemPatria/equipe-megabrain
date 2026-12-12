@@ -2,6 +2,17 @@ import { createHash } from 'node:crypto';
 
 export const THEORY_QUESTION_COUNT = 15;
 
+/** O banco ativo da trilha tem menos questões que o mínimo para sortear a teoria. */
+export class InsufficientQuestionBankError extends Error {
+  constructor(
+    public readonly available: number,
+    public readonly minimum: number,
+  ) {
+    super(`Banco com ${available} questões; mínimo ${minimum}`);
+    this.name = 'InsufficientQuestionBankError';
+  }
+}
+
 export interface QuestionRef {
   id: string;
 }
@@ -40,7 +51,7 @@ export function drawQuestions<T extends QuestionRef>(
   n = THEORY_QUESTION_COUNT,
 ): T[] {
   const minimum = Math.max(40, n);
-  if (bank.length < minimum) throw new Error(`Banco com ${bank.length} questões; mínimo ${minimum}`);
+  if (bank.length < minimum) throw new InsufficientQuestionBankError(bank.length, minimum);
   return shuffle(bank, seed).slice(0, n);
 }
 

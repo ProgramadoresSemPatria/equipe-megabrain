@@ -3,22 +3,25 @@ import { PrismaClient, type AttemptStatus, type Track } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
+import { signupSession } from './support/helpers';
 
 describe('T57 lista de tentativas do admin', () => {
   let app: INestApplication;
   const prisma = new PrismaClient();
   let adminCookie: string;
 
-  async function clean() {
+  // O admin do teste sobrevive à limpeza entre os testes: o AdminGuard confere a role no banco, então o usuário do token precisa existir.
+  async function clean(all = false) {
     await prisma.integritySignal.deleteMany();
     await prisma.adminAlert.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: all ? {} : { role: { not: 'ADMIN' } } });
   }
 
   async function sessionOf(email: string, role: 'USER' | 'ADMIN') {
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Conta', email, password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Conta', email, password: 'correct-horse-9' });
     if (role === 'ADMIN') {
       await prisma.user.update({ where: { email }, data: { role: 'ADMIN' } });
       // O papel vai no access token: um login novo emite o token já com ADMIN.
@@ -54,16 +57,16 @@ describe('T57 lista de tentativas do admin', () => {
   beforeAll(async () => {
     app = await createApp();
     await app.init();
-    await clean();
+    await clean(true);
     // Um login só: o limite de tentativas de login por IP barra um login por teste. O access token
     // não depende da linha do usuário, então vale mesmo depois da limpeza do beforeEach.
     adminCookie = await sessionOf('admin@example.com', 'ADMIN');
   });
 
-  beforeEach(clean);
+  beforeEach(() => clean());
 
   afterAll(async () => {
-    await clean();
+    await clean(true);
     await app.close();
     await prisma.$disconnect();
   });
@@ -98,6 +101,26 @@ describe('T57 lista de tentativas do admin', () => {
       signalCount: 3,
       updatedAt: old.toISOString(),
     });
+  });
+
+  it('ADM-01 signalCount conta todos os sinais da tentativa e bate com signals.items.length do detalhe', async () => {
+    const { attempt } = await seedAttempt('Ana', 'AI_ENGINEER', 'DEFENSE');
+    // Vários tipos e etapas, inclusive os gerados só pela API: `signals.summary` agrupa, mas a contagem é de itens.
+    await prisma.integritySignal.createMany({
+      data: [
+        { attemptId: attempt.id, kind: 'TAB_SWITCH', stage: 'THEORY' },
+        { attemptId: attempt.id, kind: 'TAB_SWITCH', stage: 'THEORY' },
+        { attemptId: attempt.id, kind: 'PASTE_ATTEMPT', stage: 'DEFENSE' },
+        { attemptId: attempt.id, kind: 'CONCENTRATED_COMMIT', stage: 'CHALLENGE', detail: { commitSharePercent: 84 } },
+      ],
+    });
+
+    const { signalCount } = (await list()).body.items[0];
+    const detail = await request(app.getHttpServer()).get(`/v1/admin/attempts/${attempt.id}`).set('Cookie', adminCookie);
+
+    expect(signalCount).toBe(4);
+    expect(detail.body.signals.items).toHaveLength(signalCount);
+    expect(detail.body.signals.summary.length).toBeLessThan(signalCount);
   });
 
   it('ADM-01 sem tentativas devolve página vazia com total 0', async () => {

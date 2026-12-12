@@ -39,6 +39,8 @@ process.env.GITHUB_TOKEN_KEY = Buffer.alloc(32, 7).toString('base64');
 
 // O serviço de IA é sempre simulado (nock): nenhuma chamada real nem chave de API.
 process.env.AI_SERVICE_URL = 'http://ai.test';
+// O GitHub recusa webhook para localhost: o e2e usa uma origem pública (o loopback tem teste próprio).
+process.env.PUBLIC_API_URL = 'https://api.skillproof.test';
 // Sem espera entre retries (REV-06 usa 2 s, 8 s e 32 s de verdade em produção).
 process.env.JOBS_RETRY_DELAYS_SECONDS = '0,0,0';
 

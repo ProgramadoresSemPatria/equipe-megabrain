@@ -89,4 +89,19 @@ export function reviewSummary(score: number, stored: StoredReviewCriteria, local
   };
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is Text => isRecord(value) && typeof value.pt === 'string' && typeof value.en === 'string';
+
+/** Confere o formato gravado em `CodeReview.criteria` (JSON sem tipo no banco) antes de usá-lo para montar a resposta. */
+export function isStoredReviewCriteria(value: unknown): value is StoredReviewCriteria {
+  return (
+    isRecord(value) &&
+    typeof value.summary === 'string' &&
+    Array.isArray(value.items) &&
+    value.items.every(
+      (c) => isRecord(c) && typeof c.id === 'string' && isText(c.label) && typeof c.score === 'number' && typeof c.maxScore === 'number' && typeof c.justification === 'string' && Array.isArray(c.citations),
+    )
+  );
+}
+
 export const EMPTY_REVIEW: StoredReviewCriteria = { summary: '', items: [] };

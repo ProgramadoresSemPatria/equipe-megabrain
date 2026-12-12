@@ -1,10 +1,15 @@
 import { AppShell } from '@/components/app-shell';
 import { Challenge } from '@/features/challenge/challenge';
+import { type GithubReturnParams, parseGithubReturn } from '@/lib/github';
 
-export default function ChallengePage() {
+type ChallengePageProps = {
+  searchParams: Promise<GithubReturnParams>;
+};
+
+export default async function ChallengePage({ searchParams }: ChallengePageProps) {
   return (
     <AppShell>
-      <Challenge />
+      <Challenge github={parseGithubReturn(await searchParams)} />
     </AppShell>
   );
 }

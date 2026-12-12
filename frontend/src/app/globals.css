@@ -78,3 +78,12 @@
     cursor: pointer;
   }
 }
+
+/* Fora das camadas de propósito: vence os utilitários. Campos com menos de 16px fazem o iOS Safari dar zoom ao focar. */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']),
+  textarea,
+  select {
+    font-size: 1rem;
+  }
+}

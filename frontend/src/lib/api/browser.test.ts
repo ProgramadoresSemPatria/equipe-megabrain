@@ -319,6 +319,8 @@ describe('AUTH-07: safeNext aceita só caminhos internos', () => {
     ['/dashboard/teoria', '/dashboard/teoria'],
     ['/dashboard?q=2', '/dashboard?q=2'],
     ['/dashboard/teoria?q=2#topo', '/dashboard/teoria?q=2#topo'],
+    ['/dashboard?github=error&code=GITHUB_OAUTH_FAILED', '/dashboard?github=error&code=GITHUB_OAUTH_FAILED'],
+    ['/tracks?github=connected', '/tracks?github=connected'],
   ])('AUTH-07 mantém %s', (input, expected) => {
     expect(safeNext(input)).toBe(expected);
   });
@@ -338,6 +340,10 @@ describe('AUTH-07: safeNext aceita só caminhos internos', () => {
     ['/a/..//evil.example'],
     ['/%2e//evil.example'],
     ['javascript:alert(1)'],
+    ['https://evil.example/dashboard?github=error&code=GITHUB_OAUTH_FAILED'],
+    ['///evil.example?github=error'],
+    ['/dashboard?github=error&code=X\\evil'],
+    ['?github=error&code=GITHUB_OAUTH_FAILED'],
     ['dashboard'],
     [''],
     [null],

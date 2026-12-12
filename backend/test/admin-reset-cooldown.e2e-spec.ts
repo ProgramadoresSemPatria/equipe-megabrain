@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
+import { signupSession } from './support/helpers';
 
 describe('T60 zerar a carência de um usuário', () => {
   let app: INestApplication;
@@ -15,6 +16,7 @@ describe('T60 zerar a carência de um usuário', () => {
     await prisma.certificate.deleteMany();
     await prisma.adminAlert.deleteMany();
     await prisma.refreshToken.deleteMany();
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.user.deleteMany();
   }
@@ -29,17 +31,18 @@ describe('T60 zerar a carência de um usuário', () => {
     await clean();
     // Um login só: o limite de login por IP barra um por teste. O access token não depende da
     // linha do usuário, então continua valendo depois da limpeza do beforeEach.
-    await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
+    await signupSession(app, { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
     await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
     adminCookie = cookiesOf(await request(app.getHttpServer()).post('/v1/auth/login').send({ email: 'admin@example.com', password: 'correct-horse-9' }));
   });
 
   beforeEach(async () => {
     const others = { user: { email: { not: 'admin@example.com' } } };
+    await prisma.timelineEvent.deleteMany();
     await prisma.attempt.deleteMany();
     await prisma.refreshToken.deleteMany({ where: others });
     await prisma.user.deleteMany({ where: others.user });
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     userCookie = cookiesOf(signup);
     userId = signup.body.user.id;
   });

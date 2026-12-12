@@ -37,4 +37,13 @@ describe('assertProductionSafe', () => {
     expect(() => assertProductionSafe('production', true, 'https://app.skillproof.dev', LONG_SECRET, 'outra-chave')).not.toThrow();
     expect(() => assertProductionSafe(undefined, false, 'http://localhost:3000', SHORT_SECRET, DEV_CERT_SIGNING_KEY)).not.toThrow();
   });
+
+  it('CHAL-04 recusa PUBLIC_API_URL em localhost em produção e aceita uma URL pública', () => {
+    expect(() => assertProductionSafe('production', true, 'https://app.skillproof.dev', LONG_SECRET, undefined, 'http://localhost:3001')).toThrow(/PUBLIC_API_URL/);
+    expect(() => assertProductionSafe('production', true, 'https://app.skillproof.dev', LONG_SECRET, undefined, 'https://api.skillproof.dev')).not.toThrow();
+  });
+
+  it('CHAL-04 aceita PUBLIC_API_URL em localhost fora de produção', () => {
+    expect(() => assertProductionSafe(undefined, false, 'http://localhost:3000', SHORT_SECRET, undefined, 'http://localhost:3001')).not.toThrow();
+  });
 });

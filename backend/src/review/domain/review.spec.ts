@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ReviewResult, assertReviewConsistent, reviewSummary, toStoredCriteria } from './review';
+import { type ReviewResult, assertReviewConsistent, isStoredReviewCriteria, reviewSummary, toStoredCriteria } from './review';
 
 const cite = [{ path: 'src/a.py', startLine: 1, endLine: 2 }];
 const review = (scores: [number, number, number, number], total = scores.reduce((a, b) => a + b, 0)): ReviewResult => ({
@@ -43,5 +43,16 @@ describe('reviewSummary', () => {
     expect(en.criteria[3]!.label).toBe('LLM evaluation and cost');
     expect(pt).toMatchObject({ score: 18, maxScore: 40, summary: 'Resumo' });
     expect(pt.criteria[0]).toMatchObject({ id: 'CORRECTNESS', score: 5, maxScore: 10, citations: cite });
+  });
+});
+
+describe('isStoredReviewCriteria', () => {
+  it('REV-02 aceita o formato que o job grava e recusa lista solta, resumo ausente ou critério incompleto', () => {
+    const stored = toStoredCriteria(review([5, 6, 3, 4]), { pt: 'Critério da trilha', en: 'Track criterion' });
+    expect(isStoredReviewCriteria(stored)).toBe(true);
+    expect(isStoredReviewCriteria(stored.items)).toBe(false);
+    expect(isStoredReviewCriteria({ items: stored.items })).toBe(false);
+    expect(isStoredReviewCriteria({ summary: '', items: [{ ...stored.items[0], label: 'sem idiomas' }] })).toBe(false);
+    expect(isStoredReviewCriteria(null)).toBe(false);
   });
 });

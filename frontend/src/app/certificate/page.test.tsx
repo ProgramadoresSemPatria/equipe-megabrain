@@ -110,6 +110,27 @@ describe('tela do certificado', () => {
     expect(screen.queryByText('Válido')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['REVOKED', 'Revogado', 'Este certificado foi revogado e não vale mais como comprovação.'],
+    ['EXPIRED', 'Expirado', 'Este certificado passou da validade.'],
+  ] as const)('com status %s mostra o aviso do status e mantém o Baixar PDF', async (status, label, notice) => {
+    serveCertificate({ ...CERTIFICADO, status });
+    await renderCertificate();
+
+    await screen.findByRole('heading', { name: 'Ana Ribeiro' });
+    expect(screen.getByRole('status')).toHaveTextContent(notice);
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Baixar PDF' })).toBeEnabled();
+  });
+
+  it('com certificado válido não mostra aviso de status', async () => {
+    serveCertificate();
+    await renderCertificate();
+
+    await screen.findByRole('heading', { name: 'Ana Ribeiro' });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('CERT-04 baixa o PDF do certificado', async () => {
     const downloads: Array<{ href: string; download: string }> = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -181,6 +202,23 @@ describe('tela do certificado', () => {
     expect(await screen.findByRole('heading', { name: 'Você ainda não tem certificado.' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Voltar ao painel' })).toHaveAttribute('href', '/dashboard');
     expect(screen.queryByRole('button', { name: 'Baixar PDF' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['500 SERVICE_UNAVAILABLE', 500, { type: 'about:blank', title: 'Erro', status: 500, code: 'SERVICE_UNAVAILABLE' }],
+    ['404 de outro código', 404, { type: 'about:blank', title: 'Outro', status: 404, code: 'ATTEMPT_NOT_FOUND' }],
+    ['500 sem corpo', 500, null],
+  ] as const)('trata %s como falha com Tentar de novo, não como estado vazio', async (_name, status, body) => {
+    fetchMock.mockImplementation(async () =>
+      body
+        ? Response.json(body, { status, headers: { 'Content-Type': 'application/problem+json' } })
+        : new Response(null, { status }),
+    );
+    await renderCertificate();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar o certificado.');
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Você ainda não tem certificado.' })).not.toBeInTheDocument();
   });
 
   it('oferece tentar de novo quando a carga falha', async () => {

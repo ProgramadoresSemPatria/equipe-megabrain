@@ -56,14 +56,13 @@ export function StartView({ state, pending, onStart }: StartViewProps) {
       : answerSeconds % SECONDS_PER_MINUTE === 0
         ? t('rules.time', { minutes: answerSeconds / SECONDS_PER_MINUTE })
         : t('rules.timeSeconds', { seconds: answerSeconds });
-  // Antes de começar, `tryNumber` conta as tentativas já usadas: 1 ou mais aqui é a 2ª janela (DEF-14).
-  const secondTry = state.tryNumber >= 1;
+  // `AWAITING_START` é sempre a 1ª defesa (`tryNumber = 0`); a 2ª janela abre em `RETRY_AVAILABLE`, que tem tela própria.
   const rules = [
     t('rules.questions', { total: state.totalQuestions }),
     timeRule,
     t('rules.paste'),
     t('rules.content'),
-    secondTry ? t('rules.lastTry') : t('rules.retry'),
+    t('rules.retry'),
   ];
 
   return (
@@ -74,7 +73,6 @@ export function StartView({ state, pending, onStart }: StartViewProps) {
         </span>
         <h2 className="mt-4 font-title text-title-2 leading-tight font-bold">{t('title')}</h2>
         <p className="mt-3 text-small text-fg-muted">{t('intro', { deadline })}</p>
-        {secondTry ? <p className="mt-2 text-small font-bold text-warn">{t('secondTry')}</p> : null}
         <ul className="mt-5 flex flex-col gap-3 border-t border-line pt-5 text-small">
           {rules.map((rule) => (
             <li key={rule} className="flex gap-3">

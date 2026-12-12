@@ -5,7 +5,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/create-app';
 import { AnalysisService } from '../src/review/analysis.service';
-import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, resetDb, reviewResponse, usage, useCodeSource, waitFor } from './support/helpers';
+import { CANDIDATE_FILES, FakeCodeSource, llmFailure, nockAi, resetDb, reviewResponse, usage, useCodeSource, waitFor, signupSession } from './support/helpers';
 
 // Cada job leva ~1 s de polling do pg-boss; o fluxo com retries e retomada passa dos 5 s padrão.
 vi.setConfig({ testTimeout: 30_000 });
@@ -28,7 +28,7 @@ describe('T49 análise do código pela IA', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     useCodeSource(app, new FakeCodeSource(CANDIDATE_FILES));
@@ -143,7 +143,7 @@ describe('T49 análise do código pela IA', () => {
     expect((await getAnalysis()).body).toMatchObject({ status: 'DONE', result: { challengeScore: 28, passed: false, outcome: 'RETRY_AVAILABLE' } });
 
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' });
     userId = signup.body.user.id;
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     await analyzing({ stepsDone: 1, tryNumber: 2 });
@@ -236,10 +236,68 @@ describe('T49 análise do código pela IA', () => {
     expect(early.body).toMatchObject({ code: 'STAGE_NOT_AVAILABLE', details: { status: 'CHALLENGE' } });
 
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Caio', email: 'caio@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Caio', email: 'caio@example.com', password: 'correct-horse-9' });
     userId = signup.body.user.id;
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     await analyzing();
-    expect((await getAnalysis('en')).body).toMatchObject({ status: 'RUNNING', finalSha: FINAL_SHA, result: null });
+    expect((await getAnalysis('en')).body).toMatchObject({ status: 'RUNNING', attemptStatus: 'ANALYZING', pausedFrom: null, finalSha: FINAL_SHA, result: null });
+  });
+
+  /** O `status` do GET é o da análise; o da tentativa vai em `attemptStatus` e `pausedFrom` (REV-04, REV-05, ATT-10). */
+  describe('GET /analysis depois da análise', () => {
+    const decided = async (attemptStatus: string, extra: Record<string, unknown> = {}, { tryNumber = 1, stepsDone = 3, reviewScore = 18 } = {}) => {
+      const attempt = await analyzing({ tryNumber, stepsDone });
+      await prisma.attempt.update({ where: { id: attempt.id }, data: { status: attemptStatus as 'DEFENSE', ...extra } });
+      const run = await prisma.challengeRun.findFirstOrThrow({ where: { attemptId: attempt.id } });
+      await prisma.codeReview.create({
+        data: {
+          challengeRunId: run.id,
+          score: reviewScore,
+          criteria: { summary: 'Resumo', items: [] },
+          investigationPoints: [],
+          omittedFiles: [],
+          model: 'claude-haiku-5-5',
+        },
+      });
+    };
+
+    it.each(['DEFENSE', 'EVALUATING', 'APPROVED', 'FAILED'])('segue DONE com a tentativa em %s, e attemptStatus diz onde ela está', async (status) => {
+      await decided(status);
+
+      const res = await getAnalysis();
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ status: 'DONE', attemptStatus: status, pausedFrom: null, startedAt: '2026-12-12T15:34:00.000Z', result: { challengeScore: 78, passed: true, outcome: 'ADVANCED' } });
+    });
+
+    it('a pausa que veio da defesa não pausa a análise: DONE com attemptStatus PAUSED e pausedFrom DEFENSE', async () => {
+      await decided('PAUSED', { pausedFrom: 'DEFENSE' });
+
+      expect((await getAnalysis()).body).toMatchObject({ status: 'DONE', attemptStatus: 'PAUSED', pausedFrom: 'DEFENSE' });
+    });
+
+    it('a pausa que veio da própria análise é PAUSED, sem resultado', async () => {
+      const attempt = await analyzing();
+      await prisma.attempt.update({ where: { id: attempt.id }, data: { status: 'PAUSED', pausedFrom: 'ANALYZING' } });
+
+      expect((await getAnalysis()).body).toMatchObject({ status: 'PAUSED', attemptStatus: 'PAUSED', pausedFrom: 'ANALYZING', result: null });
+    });
+
+    it('ATT-06 com o desafio de volta em CHALLENGE, responde DONE com o resultado reprovado da tentativa anterior', async () => {
+      await decided('CHALLENGE', {}, { stepsDone: 1, reviewScore: 10 });
+
+      expect((await getAnalysis()).body).toMatchObject({ status: 'DONE', attemptStatus: 'CHALLENGE', result: { challengeScore: 30, passed: false, outcome: 'RETRY_AVAILABLE' } });
+    });
+
+    it('revisão gravada fora do formato é dado corrompido: 500 DATA_CORRUPTED, sem expor o conteúdo', async () => {
+      await decided('DEFENSE');
+      await prisma.codeReview.updateMany({ data: { criteria: [{ segredo: 'conteudo-do-candidato' }] } });
+
+      const res = await getAnalysis();
+
+      expect(res.status).toBe(500);
+      expect(res.body).toMatchObject({ status: 500, code: 'DATA_CORRUPTED' });
+      expect(JSON.stringify(res.body)).not.toContain('conteudo-do-candidato');
+    });
   });
 });

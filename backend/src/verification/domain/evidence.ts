@@ -5,6 +5,31 @@ import { type Locale, type StoredReviewCriteria, type Text, reviewSummary } from
 /** Tipos de evento da linha do tempo que o contrato expõe (VER-09). */
 export const TIMELINE_KINDS = ['ATTEMPT_STARTED', 'THEORY_DONE', 'REPO_CREATED', 'STEP_ACCEPTED', 'CHALLENGE_CLOSED', 'DEFENSE_DONE', 'CERT_ISSUED'] as const;
 
+/**
+ * Campos de `data` que cada tipo de evento pode mostrar publicamente; o resto é descartado (VER-11).
+ * Só entra o que a página já mostra em outro lugar (VER-05, VER-06, VER-10): a nota da teoria, o SHA final e como o
+ * desafio terminou (`reason`, `stepsDone`, que a página também conta pelos `STEP_ACCEPTED`). `REPO_CREATED` leva só o
+ * horário: o repositório (`repoUrl`) já está em `evidence.challenge`. Nada de questões da teoria nem de sinais de integridade.
+ */
+const TIMELINE_DATA_FIELDS: Record<(typeof TIMELINE_KINDS)[number], readonly string[]> = {
+  ATTEMPT_STARTED: ['track'],
+  THEORY_DONE: ['score'],
+  REPO_CREATED: [],
+  STEP_ACCEPTED: ['step', 'sha'],
+  CHALLENGE_CLOSED: ['reason', 'finalSha', 'stepsDone'],
+  DEFENSE_DONE: ['score'],
+  CERT_ISSUED: ['track'],
+};
+
+function publicData(kind: (typeof TIMELINE_KINDS)[number], data: unknown): Record<string, unknown> | null {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+  const record = data as Record<string, unknown>;
+  // Só valores simples: um objeto ou lista dentro de um campo permitido levaria junto o que não foi liberado.
+  const isPlain = (value: unknown) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+  const picked = Object.fromEntries(TIMELINE_DATA_FIELDS[kind].filter((field) => isPlain(record[field])).map((field) => [field, record[field]]));
+  return Object.keys(picked).length > 0 ? picked : null;
+}
+
 export interface EvidenceSource {
   scores: { theory: number; challenge: number; defense: number };
   theory: { answers: Array<{ correct: boolean }>; totalQuestions: number };
@@ -72,6 +97,6 @@ export function buildEvidence(source: EvidenceSource, locale: Locale) {
     timeline: source.timeline
       .filter((e) => (TIMELINE_KINDS as readonly string[]).includes(e.kind))
       .sort((a, b) => a.at.getTime() - b.at.getTime())
-      .map((e) => ({ kind: e.kind, at: e.at.toISOString(), data: e.data ?? null })),
+      .map((e) => ({ kind: e.kind as (typeof TIMELINE_KINDS)[number], at: e.at.toISOString(), data: publicData(e.kind as (typeof TIMELINE_KINDS)[number], e.data) })),
   };
 }

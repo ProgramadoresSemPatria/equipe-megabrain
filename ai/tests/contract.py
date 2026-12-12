@@ -1,8 +1,9 @@
-"""Compara o OpenAPI gerado pelo FastAPI com o contrato escrito à mão (AD-006).
+"""Compara o OpenAPI gerado pelo FastAPI com o contrato escrito à mão (AD-008).
 
 Cada operação implementada precisa existir no contrato com o mesmo operationId, o mesmo corpo de
-pedido e as mesmas respostas (status, media type e schema). Os dois lados são normalizados antes:
-`$ref` resolvido, `allOf` achatado e campos só de documentação ignorados.
+pedido e as mesmas respostas (status, media type e schema), e cada operação do contrato precisa
+estar implementada. Os dois lados são normalizados antes: `$ref` resolvido, `allOf` achatado e
+campos só de documentação ignorados.
 """
 
 from pathlib import Path
@@ -12,7 +13,7 @@ import yaml
 
 CONTRACT_PATH = Path(__file__).resolve().parents[1] / "contracts" / "ai.openapi.yaml"
 
-HTTP_METHODS = ("get", "put", "post", "delete", "patch")
+HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 DOC_ONLY_KEYS = {"title", "description", "examples", "example", "summary"}
 
 Doc = dict[str, Any]
@@ -101,16 +102,27 @@ def _operation_divergences(
 
 
 def contract_divergences(generated: Doc, contract: Doc) -> list[str]:
-    """Lista as divergências das operações implementadas; vazia quando tudo bate."""
+    """Lista as divergências nos dois sentidos; vazia quando tudo bate.
+
+    Primeiro as operações implementadas, depois as do contrato que faltam, na ordem do contrato.
+    """
     divergences = []
-    for path, item in generated.get("paths", {}).items():
+    generated_paths = generated.get("paths", {})
+    contract_paths = contract.get("paths", {})
+    for path, item in generated_paths.items():
         for method in HTTP_METHODS:
             if method not in item:
                 continue
             name = f"{method.upper()} {path}"
-            expected = contract.get("paths", {}).get(path, {}).get(method)
+            expected = contract_paths.get(path, {}).get(method)
             if expected is None:
                 divergences.append(f"{name}: não existe no contrato")
                 continue
             divergences += _operation_divergences(name, item[method], generated, expected, contract)
+    for path, item in contract_paths.items():
+        for method in HTTP_METHODS:
+            if method in item and method not in generated_paths.get(path, {}):
+                divergences.append(
+                    f"{method.upper()} {path}: existe no contrato e não foi implementada"
+                )
     return divergences

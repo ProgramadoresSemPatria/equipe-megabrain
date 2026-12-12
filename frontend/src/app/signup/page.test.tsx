@@ -12,7 +12,10 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 
 const fetchMock = vi.fn<typeof fetch>();
 
-const ME = { id: 'u1', name: 'Ana Ribeiro', email: 'ana@example.com', role: 'CANDIDATE' };
+/** O cadastro responde 201 sem corpo e sem cookies: não abre sessão (AUTH-01). */
+function created() {
+  return new Response(null, { status: 201, headers: { 'Content-Length': '0' } });
+}
 
 function problem(status: number, code: string, details?: Record<string, unknown>) {
   return Response.json(
@@ -71,13 +74,17 @@ describe('tela de cadastro', () => {
     expect(screen.getByLabelText('E-mail').closest('form')).toHaveAttribute('method', 'post');
   });
 
-  it('AUTH-01 envia nome, e-mail e senha e leva ao dashboard depois de criar a conta', async () => {
-    fetchMock.mockResolvedValue(Response.json(ME, { status: 201 }));
+  it('AUTH-01 envia nome, e-mail e senha e leva ao login depois de criar a conta, com aviso de sucesso', async () => {
+    fetchMock.mockResolvedValue(created());
     await renderSignup();
 
     fillAndSubmit();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/login?next=%2Fdashboard'));
+    expect(toast.success).toHaveBeenCalledWith(
+      'Conta criada.',
+      expect.objectContaining({ description: 'Entre com o seu e-mail e a sua senha.' }),
+    );
     const request = fetchMock.mock.calls[0]?.[0] as Request;
     expect(request.method).toBe('POST');
     expect(new URL(request.url).pathname).toBe('/api/v1/auth/signup');
@@ -88,31 +95,31 @@ describe('tela de cadastro', () => {
     });
   });
 
-  it('AUTH-01 depois do cadastro volta para a tela de next quando ela é interna', async () => {
-    fetchMock.mockResolvedValue(Response.json(ME, { status: 201 }));
+  it('AUTH-01 depois do cadastro o login recebe o next quando ele é interno', async () => {
+    fetchMock.mockResolvedValue(created());
     await renderSignup({ next: '/dashboard/teoria' });
 
     fillAndSubmit();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard/teoria'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/login?next=%2Fdashboard%2Fteoria'));
   });
 
-  it('AUTH-01 um next de outro site é ignorado e leva ao dashboard', async () => {
-    fetchMock.mockResolvedValue(Response.json(ME, { status: 201 }));
+  it('AUTH-01 um next de outro site é ignorado e o login recebe o dashboard', async () => {
+    fetchMock.mockResolvedValue(created());
     await renderSignup({ next: 'https://evil.example/x' });
 
     fillAndSubmit();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/login?next=%2Fdashboard'));
   });
 
-  it('AUTH-02 e-mail já cadastrado mostra "E-mail ou senha inválidos" no formulário, sem revelar a conta', async () => {
+  it('AUTH-02 e-mail já cadastrado mostra "E-mail já cadastrado" no formulário', async () => {
     fetchMock.mockResolvedValue(problem(409, 'EMAIL_TAKEN'));
     await renderSignup();
 
     fillAndSubmit();
 
-    await expectToast('E-mail ou senha inválidos');
+    await expectToast('E-mail já cadastrado.');
     expect(screen.queryByText(/já cadastrado/i)).not.toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
@@ -172,7 +179,7 @@ describe('tela de cadastro', () => {
   });
 
   it('AUTH-01 só os campos vazios são apontados, e o envio acontece depois de preencher', async () => {
-    fetchMock.mockResolvedValue(Response.json(ME, { status: 201 }));
+    fetchMock.mockResolvedValue(created());
     await renderSignup();
 
     fill('Nome', 'Ana Ribeiro');
@@ -187,7 +194,7 @@ describe('tela de cadastro', () => {
     fill('Senha', 'correct-horse-9');
     submitForm();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/login?next=%2Fdashboard'));
     expect(screen.queryByText('Informe a sua senha.')).not.toBeInTheDocument();
   });
 
@@ -234,8 +241,8 @@ describe('tela de cadastro', () => {
     fireEvent.click(button);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    finish(Response.json(ME, { status: 201 }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    finish(created());
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/login?next=%2Fdashboard'));
   });
 
   it('AUTH-01 a tela traz o cabeçalho com o link para entrar e o painel "Antes de começar"', async () => {
@@ -263,6 +270,6 @@ describe('tela de cadastro', () => {
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct-horse-9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    await expectToast('Invalid email or password');
+    await expectToast('Email already registered.');
   });
 });

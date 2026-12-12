@@ -138,10 +138,11 @@
     "passwordHint": "At least 8 characters",
     "submit": "Create account",
     "submitting": "Creating account…",
+    "created": "Account created. Sign in with your email and password.",
     "haveAccount": "Already have an account?",
     "login": "Sign in",
     "errors": {
-      "emailTaken": "Invalid email or password",
+      "emailTaken": "Email already registered. Sign in with your password.",
       "passwordTooShort": "The password must have at least {min} characters.",
       "invalidName": "Enter your name.",
       "invalidEmail": "Enter a valid email.",

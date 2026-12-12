@@ -4,6 +4,7 @@ O pedido e a resposta de referência vêm dos exemplos do contrato (`ai.openapi.
 coerentes com os arquivos enviados e servem de fixture para o FakeLLM.
 """
 
+import asyncio
 import re
 from copy import deepcopy
 from typing import Any
@@ -16,7 +17,13 @@ from app.errors import ApiError
 from app.llm.claude import LLMUpstreamError
 from app.llm.client import LLMUsage
 from app.llm.fake import FakeLLM
-from app.review import CRITERIA_ORDER, MAX_REVIEW_TOKENS, ReviewRequest, review_code
+from app.review import (
+    CRITERIA_ORDER,
+    MAX_CONCURRENT_TOKEN_COUNTS,
+    MAX_REVIEW_TOKENS,
+    ReviewRequest,
+    review_code,
+)
 from tests.contract import load_contract
 
 MODEL = "claude-haiku-5-5"
@@ -372,3 +379,43 @@ async def test_se_nenhum_arquivo_cabe_no_limite_a_revisao_e_recusada_com_413() -
     assert error.value.status == 413
     assert error.value.code == "PAYLOAD_TOO_LARGE"
     assert llm.calls == []
+
+
+# ------------------------------------------ concorrência na contagem (#88)
+
+
+class SlowCounter(FakeLLM):
+    """Conta tokens devagar e registra o máximo de contagens em voo, somando todas as revisões."""
+
+    in_flight = 0
+    peak = 0
+
+    async def count_tokens(self, *, model: str, system: str, content: str) -> int:
+        SlowCounter.in_flight += 1
+        SlowCounter.peak = max(SlowCounter.peak, SlowCounter.in_flight)
+        try:
+            await asyncio.sleep(0.01)
+            return await super().count_tokens(model=model, system=system, content=content)
+        finally:
+            SlowCounter.in_flight -= 1
+
+
+async def test_duas_revisoes_simultaneas_respeitam_o_limite_de_contagens_em_voo() -> None:
+    SlowCounter.in_flight = SlowCounter.peak = 0
+    # 12 arquivos de 6 mil tokens passam do limite: cada revisão conta os 12, um a um.
+    files = [sized(f"src/f{n:02}.py", 6_000) for n in range(12)]
+    paths = [f["path"] for f in files]
+    llms = [SlowCounter([cites_keep()], usage=USAGE, token_counter=chars) for _ in range(2)]
+    request = review_request(
+        files=[*files, {"path": "keep.py", "content": "x = 1\n"}], allowedPaths=[*paths, "keep.py"]
+    )
+
+    responses = await asyncio.gather(*(review_code(llm, request, model=MODEL) for llm in llms))
+
+    assert SlowCounter.peak == MAX_CONCURRENT_TOKEN_COUNTS
+    # Nenhum arquivo deixa de ser contado: o total mais um por arquivo, em cada revisão.
+    assert [len(llm.count_calls) for llm in llms] == [1 + len(files) + 1] * 2
+    # O corte é o mesmo de uma revisão sozinha: saem os maiores até caber.
+    alone, _ = await omitted_for(files, paths)
+    assert [r.omitted_files for r in responses] == [alone, alone]
+    assert alone

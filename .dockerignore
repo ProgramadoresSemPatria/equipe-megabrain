@@ -8,6 +8,6 @@
 **/__pycache__
 .git
 .claude
-.specs
+docs/specs
 templates
 content

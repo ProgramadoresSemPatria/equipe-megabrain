@@ -8,6 +8,7 @@ somadas no código, nunca pelo modelo.
 import asyncio
 import hashlib
 import json
+import weakref
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
@@ -16,13 +17,15 @@ from pydantic import Field
 from app.allowed_paths import is_allowed
 from app.dependencies import get_llm, review_model
 from app.errors import ERROR_RESPONSES, ApiError
-from app.llm.claude import LLMUpstreamError
+from app.llm.claude import LLMUpstreamError, known_usage
 from app.llm.client import LLMClient, LLMRequest
 from app.schemas import CamelModel, LineRange, Locale, SourceFile, Track, Usage
 
 MAX_REVIEW_TOKENS = 60_000
 REVIEW_MAX_OUTPUT_TOKENS = 8_000
 MAX_CRITERION_SCORE = 10
+# Contagens de tokens em voo ao mesmo tempo no processo, somando todas as revisões (#88).
+MAX_CONCURRENT_TOKEN_COUNTS = 4
 
 ReviewCriterionId = Literal["CORRECTNESS", "DESIGN", "READABILITY", "TRACK_SPECIFIC"]
 CRITERIA_ORDER: tuple[ReviewCriterionId, ...] = (
@@ -212,13 +215,30 @@ def _task_prompt(request: ReviewRequest) -> str:
 # ----------------------------------------------------------- limite de tokens
 
 
+# Um semáforo por event loop: no uvicorn é um por processo, e os testes, que abrem um loop por
+# teste, não herdam um semáforo preso a um loop já fechado.
+_count_limits: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+async def _count_tokens(llm: LLMClient, *, model: str, system: str, content: str) -> int:
+    """`llm.count_tokens` com até `MAX_CONCURRENT_TOKEN_COUNTS` chamadas em voo no processo."""
+    loop = asyncio.get_running_loop()
+    limit = _count_limits.get(loop)
+    if limit is None:
+        limit = _count_limits[loop] = asyncio.Semaphore(MAX_CONCURRENT_TOKEN_COUNTS)
+    async with limit:
+        return await llm.count_tokens(model=model, system=system, content=content)
+
+
 async def _fit_files(
     llm: LLMClient, model: str, request: ReviewRequest, system: str, prompt: str
 ) -> tuple[list[SourceFile], list[str]]:
     """Corta o código até caber em 60 mil tokens: fora de `allowedPaths`, depois os maiores."""
     files = request.files
-    total = await llm.count_tokens(
-        model=model, system=system, content=_context(request, files) + "\n\n" + prompt
+    total = await _count_tokens(
+        llm, model=model, system=system, content=_context(request, files) + "\n\n" + prompt
     )
     if total <= MAX_REVIEW_TOKENS:
         return files, []
@@ -226,7 +246,7 @@ async def _fit_files(
     placeholder = "0" * 12
     counts = await asyncio.gather(
         *(
-            llm.count_tokens(model=model, system="", content=_file_block(file, placeholder))
+            _count_tokens(llm, model=model, system="", content=_file_block(file, placeholder))
             for file in files
         )
     )
@@ -327,7 +347,8 @@ async def review_code(llm: LLMClient, request: ReviewRequest, *, model: str) -> 
         cost_usd_micros=result.usage.cost_usd_micros,
         model=result.usage.model,
     )
-    return _build_response(result.output, files, omitted, usage, model)
+    with known_usage(result.usage):
+        return _build_response(result.output, files, omitted, usage, model)
 
 
 # ------------------------------------------------------------------------- rota

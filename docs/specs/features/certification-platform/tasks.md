@@ -8,7 +8,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ---
 
-**Design**: `.specs/features/certification-platform/design.md`
+**Design**: `docs/specs/features/certification-platform/design.md`
 **Status**: Approved
 **Approved**: 2026-12-09 - user: "ok, pode ajustar as dependências e eu aprovo o plano"
 **Atualização AD-007**: cada serviço tem dependências e lockfile próprios. Referências

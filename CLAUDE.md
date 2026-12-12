@@ -6,11 +6,11 @@ certificado assinado e verificável. Projeto de hackathon, um dev por app.
 
 ## Fontes da verdade
 
-- `.specs/features/certification-platform/`: `spec.md` (requisitos com IDs
+- `docs/specs/features/certification-platform/`: `spec.md` (requisitos com IDs
   como `ATT-02`, `REV-02`), `design.md` (arquitetura, dados, contratos),
   `tasks.md` (plano por fase, comandos de build e teste) e `context.md`
   (decisões com as palavras do time).
-- `.specs/STATE.md`: decisões de arquitetura `AD-xxx`. Leia antes de mudar
+- `docs/specs/STATE.md`: decisões de arquitetura `AD-xxx`. Leia antes de mudar
   arquitetura. Uma decisão nova vira uma `AD` nova; não edite uma `AD` ativa,
   marque-a como `superseded by AD-yyy`.
 - `frontend/design/`: telas e estados (`exports/`) e o gerador do FigCraft.
@@ -28,7 +28,7 @@ backend/                       NestJS: estado, regras e fila
 ai/                            FastAPI: sem estado e sem banco
 backend/contracts/             contrato HTTP da API
 ai/contracts/                  contrato HTTP do serviço de IA
-.specs/                        especificação, arquitetura, tarefas e decisões
+docs/specs/                        especificação, arquitetura, tarefas e decisões
 ```
 
 Cada serviço mantém suas dependências, configurações e lockfile (AD-007).
@@ -62,7 +62,7 @@ Use pnpm nos apps TypeScript e uv no `ai`.
 
 ## Início e fim do trabalho (handoff)
 
-O `## Handoff` do `.specs/STATE.md` é como um dev passa o trabalho para o
+O `## Handoff` do `docs/specs/STATE.md` é como um dev passa o trabalho para o
 próximo. Use a skill `tlc-spec-driven` para pausar e retomar. Para instalar,
 copie a pasta `packages/skills-catalog/skills/(development)/tlc-spec-driven`
 do repositório `tech-leads-club/agent-skills` para `~/.claude/skills/`.
@@ -77,7 +77,7 @@ do repositório `tech-leads-club/agent-skills` para `~/.claude/skills/`.
   se os dois discordarem, siga o git e avise.
 - **O handoff de um colega só chega na `develop` com o merge do PR dele.** Para
   ver o mais recente antes disso, leia o `STATE.md` da branch dele:
-  `git show origin/<branch>:.specs/STATE.md` (a branch está no campo
+  `git show origin/<branch>:docs/specs/STATE.md` (a branch está no campo
   **Branch** do handoff anterior, ou no PR aberto).
 - **Ao terminar**: peça à skill "pausar o trabalho" e faça commit do
   `STATE.md` **na própria branch da feature**, junto com o trabalho:

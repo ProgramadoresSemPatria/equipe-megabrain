@@ -3,13 +3,10 @@ name: CI web
 on:
   pull_request:
     branches: [develop, main]
-    paths: &paths
+    paths:
       - "frontend/**"
       - "backend/contracts/**"
       - ".github/workflows/ci-web.yml"
-  push:
-    branches: [main]
-    paths: *paths
 
 # Cancela a execução anterior do mesmo PR quando chega um push novo.
 concurrency:

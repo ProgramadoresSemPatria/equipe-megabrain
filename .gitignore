@@ -24,5 +24,4 @@ templates/*/grader/unit/test_blackbox.py
 # Os já versionados continuam rastreados (o .gitignore não desfaz isso); só `git add -f` adiciona um novo.
 .agents/
 .claude/
-.specs/
 .windsurf/

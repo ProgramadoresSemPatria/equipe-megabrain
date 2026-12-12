@@ -23,7 +23,10 @@ info:
       calcula o `score` total. O `backend` confere que o `score` é a soma dos critérios antes de
       gravar. O schema enviado ao Claude é interno e não inclui `score` total nem `usage`.
     - **`usage`** em toda resposta 200: o `backend` soma `costUsdMicros` no teto de custo da
-      tentativa.
+      tentativa. Os erros 502 de uma resposta paga do Claude (`LLM_REFUSAL`, `LLM_MAX_TOKENS` e
+      `LLM_INVALID_OUTPUT`, inclusive quando o `ai` recusa uma saída que passou no schema) também
+      trazem o `usage`, e o `backend` o soma antes de decidir o retry. Sem `usage` no erro, não há
+      consumo conhecido (#98).
     - **Código enviado e limite de tokens:** o `backend` envia os arquivos de código da solução
       (sem `node_modules`, lockfiles, binários e dados) e não conta tokens: tudo o que é do Claude
       fica no `ai`. No `/v1/review`, o `ai` conta os tokens com o `count_tokens` e, acima
@@ -118,6 +121,9 @@ paths:
         Uma pergunta por chamada, a partir do código do SHA final, dos pontos de investigação e
         das respostas anteriores. A pergunta cita arquivo e trecho (`anchor`). Na refação da
         defesa, o `backend` envia `previousQuestions` para a IA não repetir perguntas (DEF-12).
+        Uma pergunta igual a uma do `history` ou de `previousQuestions`, ignorando espaços,
+        quebras de linha e maiúsculas, é recusada com 502 `LLM_INVALID_OUTPUT` e cai no retry.
+        Uma pergunta nova sobre o mesmo trecho é aceita.
       requestBody:
         required: true
         content:
@@ -238,7 +244,9 @@ components:
     LlmFailure:
       description: |
         Falha do Claude ou saída inválida. O `backend` faz retry e, depois de 3 falhas, pausa a
-        tentativa com alerta ao admin (REV-06). Nunca reprova o candidato.
+        tentativa com alerta ao admin (REV-06). Nunca reprova o candidato. Quando o Claude chegou
+        a responder (`LLM_REFUSAL`, `LLM_MAX_TOKENS`, `LLM_INVALID_OUTPUT`), o erro traz o `usage`
+        da chamada paga, que o `backend` soma no teto antes do retry. `LLM_UNAVAILABLE` não traz.
       content:
         application/problem+json:
           schema:
@@ -251,6 +259,13 @@ components:
                 status: 502
                 code: LLM_REFUSAL
                 details: { stopReason: refusal, model: claude-haiku-5-5 }
+                usage:
+                  inputTokens: 18450
+                  outputTokens: 12
+                  cacheReadTokens: 0
+                  cacheWriteTokens: 16200
+                  costUsdMicros: 3876
+                  model: claude-haiku-5-5
             saida-invalida:
               value:
                 type: about:blank
@@ -258,6 +273,13 @@ components:
                 status: 502
                 code: LLM_INVALID_OUTPUT
                 details: { model: claude-haiku-5-5 }
+                usage:
+                  inputTokens: 18450
+                  outputTokens: 1320
+                  cacheReadTokens: 0
+                  cacheWriteTokens: 16200
+                  costUsdMicros: 4530
+                  model: claude-haiku-5-5
             limite-de-tokens:
               value:
                 type: about:blank
@@ -265,6 +287,13 @@ components:
                 status: 502
                 code: LLM_MAX_TOKENS
                 details: { stopReason: max_tokens, model: claude-haiku-5-5 }
+                usage:
+                  inputTokens: 18450
+                  outputTokens: 4000
+                  cacheReadTokens: 0
+                  cacheWriteTokens: 16200
+                  costUsdMicros: 5870
+                  model: claude-haiku-5-5
             indisponivel:
               value:
                 type: about:blank
@@ -292,6 +321,8 @@ components:
         details:
           type: object
           additionalProperties: true
+        usage:
+          $ref: '#/components/schemas/Usage'
 
     Track:
       type: string

@@ -1,5 +1,5 @@
 // Schema Prisma da SkillProof (T5). Fonte da verdade:
-// .specs/features/certification-platform/design.md (seção "Data Models").
+// docs/specs/features/certification-platform/design.md (seção "Data Models").
 // Colunas para o que é filtrado ou entra em regra; JSONB para documentos (D2-Q2).
 
 generator client {

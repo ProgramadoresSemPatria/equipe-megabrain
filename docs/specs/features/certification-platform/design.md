@@ -1,7 +1,7 @@
 # Skillproof - Plataforma de Certificação com IA - Design
 
-**Spec**: `.specs/features/certification-platform/spec.md`
-**Context**: `.specs/features/certification-platform/context.md` (rodadas D1 a D3 e ponto 4)
+**Spec**: `docs/specs/features/certification-platform/spec.md`
+**Context**: `docs/specs/features/certification-platform/context.md` (rodadas D1 a D3 e ponto 4)
 **Status**: Approved
 **Approved**: 2026-12-08 - user: "Q1 sim, Q2 sim, pode seguir para as tasks"
 
@@ -681,4 +681,4 @@ model TimelineEvent {
 | Rubrica da defesa e base da revisão | No `ai` | São iguais para todas as trilhas; o critério da trilha vem do `content/` |
 | Grader | Opção A + dados gerados na hora | Decisão do ponto 4; fecha a fraude no resultado e reduz respostas fixas |
 
-> Decisões de projeto registradas em `.specs/STATE.md`: AD-004 (infraestrutura), AD-007 (isolamento) e AD-008 (o NestJS é o único dono do estado e os contratos vêm primeiro).
+> Decisões de projeto registradas em `docs/specs/STATE.md`: AD-004 (infraestrutura), AD-007 (isolamento) e AD-008 (o NestJS é o único dono do estado e os contratos vêm primeiro).

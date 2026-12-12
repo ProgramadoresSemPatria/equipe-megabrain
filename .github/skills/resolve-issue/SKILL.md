@@ -20,7 +20,7 @@ alterações existentes no worktree.
 
 1. Leia a issue, comentários, critérios de aceite e eventuais dependências com
    `gh`. Confirme branch, diff e arquivos não rastreados. Leia as decisões e
-   o handoff em `.specs/STATE.md` e os documentos e contratos relevantes.
+   o handoff em `docs/specs/STATE.md` e os documentos e contratos relevantes.
    Compare tudo com o código atual; relate divergências.
 2. Antes de começar a resolução, consulte as branches vinculadas com
    `gh issue develop <número> --list` e mude para a branch correspondente,

@@ -60,6 +60,17 @@ def evaluate_request(**changes: Any) -> DefenseEvaluateRequest:
     return DefenseEvaluateRequest.model_validate({**deepcopy(REQUEST_EXAMPLE), **changes})
 
 
+def usage_json(usage: LLMUsage) -> dict[str, Any]:
+    return {
+        "inputTokens": usage.input_tokens,
+        "outputTokens": usage.output_tokens,
+        "cacheReadTokens": usage.cache_read_tokens,
+        "cacheWriteTokens": usage.cache_write_tokens,
+        "costUsdMicros": usage.cost_usd_micros,
+        "model": usage.model,
+    }
+
+
 def fake(output: dict[str, Any] | None = None) -> FakeLLM:
     return FakeLLM([output or model_output()], usage=USAGE)
 
@@ -397,6 +408,7 @@ def test_def_09_saida_invalida_do_modelo_vira_502_com_codigo(client: TestClient)
 
     assert response.status_code == 502
     assert response.json()["code"] == "LLM_INVALID_OUTPUT"
+    assert response.json()["usage"] == usage_json(USAGE)  # a chamada recusada foi paga (#98)
 
 
 def test_def_09_413_para_corpo_acima_de_2_mb_no_formato_do_contrato(client: TestClient) -> None:

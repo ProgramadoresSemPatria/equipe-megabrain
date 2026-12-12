@@ -28,6 +28,17 @@ USAGE = LLMUsage(
 )
 
 
+def usage_json(usage: LLMUsage) -> dict[str, Any]:
+    return {
+        "inputTokens": usage.input_tokens,
+        "outputTokens": usage.output_tokens,
+        "cacheReadTokens": usage.cache_read_tokens,
+        "cacheWriteTokens": usage.cache_write_tokens,
+        "costUsdMicros": usage.cost_usd_micros,
+        "model": usage.model,
+    }
+
+
 def model_output() -> dict[str, Any]:
     output = deepcopy(RESPONSE_EXAMPLE)
     for criterion in output["criteria"]:
@@ -143,6 +154,18 @@ def test_502_leva_o_codigo_da_falha_do_claude(
     assert body["status"] == 502
     assert body["code"] == code
     assert body["details"] == details
+    assert "usage" not in body  # sem consumo conhecido, o campo não vem (#98)
+
+
+@pytest.mark.parametrize("code", ["LLM_REFUSAL", "LLM_MAX_TOKENS", "LLM_INVALID_OUTPUT"])
+def test_502_com_resposta_paga_leva_o_consumo_conhecido(client: TestClient, code: str) -> None:
+    use_llm(FakeLLM([LLMUpstreamError("paga", code=code, usage=USAGE)]))
+
+    response = client.post("/v1/review", json=REQUEST_EXAMPLE)
+
+    assert response.status_code == 502
+    assert response.json()["code"] == code
+    assert response.json()["usage"] == usage_json(USAGE)
 
 
 def test_502_para_saida_invalida_do_modelo(client: TestClient) -> None:
@@ -156,6 +179,7 @@ def test_502_para_saida_invalida_do_modelo(client: TestClient) -> None:
 
     assert response.status_code == 502
     assert response.json()["code"] == "LLM_INVALID_OUTPUT"
+    assert response.json()["usage"] == usage_json(USAGE)  # a chamada recusada foi paga (#98)
 
 
 def test_500_internal_error_em_problem_json(client: TestClient) -> None:

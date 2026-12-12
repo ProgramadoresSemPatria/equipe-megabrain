@@ -121,6 +121,9 @@ paths:
         Uma pergunta por chamada, a partir do código do SHA final, dos pontos de investigação e
         das respostas anteriores. A pergunta cita arquivo e trecho (`anchor`). Na refação da
         defesa, o `backend` envia `previousQuestions` para a IA não repetir perguntas (DEF-12).
+        Uma pergunta igual a uma do `history` ou de `previousQuestions`, ignorando espaços,
+        quebras de linha e maiúsculas, é recusada com 502 `LLM_INVALID_OUTPUT` e cai no retry.
+        Uma pergunta nova sobre o mesmo trecho é aceita.
       requestBody:
         required: true
         content:

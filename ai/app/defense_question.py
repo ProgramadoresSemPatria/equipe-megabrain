@@ -8,6 +8,8 @@ instruções. O `snippet` da âncora é copiado dos arquivos no código, não es
 
 import hashlib
 import json
+import re
+import unicodedata
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -135,11 +137,25 @@ def _task_prompt(request: DefenseQuestionRequest) -> str:
 # ------------------------------------------------------------------ validação
 
 
+def _question_key(question: str) -> str:
+    """Chave para comparar perguntas sem diferença de espaços, quebras de linha ou maiúsculas."""
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", question)).casefold()
+
+
+def _asked_questions(request: DefenseQuestionRequest) -> set[str]:
+    """Perguntas já feitas nesta defesa e na tentativa anterior (DEF-12, #95)."""
+    asked = [turn.question for turn in request.history] + request.previous_questions
+    return {_question_key(question) for question in asked}
+
+
 def _build_response(
-    output: QuestionOutput, files: list[SourceFile], usage: Usage, model: str
+    output: QuestionOutput, request: DefenseQuestionRequest, usage: Usage, model: str
 ) -> DefenseQuestionResponse:
+    files = request.files
     if not output.question.strip():
         raise _invalid(model, "pergunta vazia")
+    if _question_key(output.question) in _asked_questions(request):
+        raise _invalid(model, "pergunta já feita nesta defesa ou na anterior")
     lines_by_path = {file.path: max(len(file.content.splitlines()), 1) for file in files}
     _check_range(model, output.anchor, lines_by_path)
 
@@ -184,7 +200,7 @@ async def generate_question(
         model=result.usage.model,
     )
     with known_usage(result.usage):
-        return _build_response(result.output, request.files, usage, model)
+        return _build_response(result.output, request, usage, model)
 
 
 # ------------------------------------------------------------------------- rota

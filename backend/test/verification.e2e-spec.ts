@@ -7,7 +7,7 @@ import { canonicalize, hashPayload, signPayload } from '../src/certificates/doma
 import { SigningKeyService } from '../src/certificates/signing-key.service';
 import { IssueService } from '../src/certificates/issue.service';
 import { createApp } from '../src/create-app';
-import { FINAL_SHA, resetDb, seedDefense, storedEvaluation, turn } from './support/helpers';
+import { FINAL_SHA, resetDb, seedDefense, storedEvaluation, turn, signupSession } from './support/helpers';
 
 const HOUR = 3_600_000;
 const STARTED_AT = new Date(Date.now() - 3 * HOUR);
@@ -28,10 +28,10 @@ describe('T56 verificação pública', () => {
     await app.init();
     await resetDb(prisma);
     const server = app.getHttpServer();
-    await request(server).post('/v1/auth/signup').send({ name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
+    await signupSession(app, { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
     await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
     adminCookie = cookiesOf(await request(server).post('/v1/auth/login').send({ email: 'admin@example.com', password: 'correct-horse-9' }));
-    const owner = await request(server).post('/v1/auth/signup').send({ name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' });
+    const owner = await signupSession(app, { name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' });
     ownerId = owner.body.user.id;
   });
 

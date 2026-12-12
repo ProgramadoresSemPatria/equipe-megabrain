@@ -8,7 +8,7 @@ import { signedPayloadOf } from '../src/certificates/domain/signed-payload';
 import { IssueService } from '../src/certificates/issue.service';
 import { SigningKeyService } from '../src/certificates/signing-key.service';
 import { createApp } from '../src/create-app';
-import { FINAL_SHA, resetDb, seedDefense } from './support/helpers';
+import { FINAL_SHA, resetDb, seedDefense, signupSession } from './support/helpers';
 import { pdfImageCount, pdfPageCount, pdfTextLines } from './support/pdf';
 
 const cookiesOf = (res: request.Response) => (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
@@ -32,9 +32,9 @@ describe('T55 PDF do certificado', () => {
     await resetDb(prisma);
     const server = app.getHttpServer();
     // Um cadastro por papel: o limite de login por IP barra um por teste.
-    ownerCookie = cookiesOf(await request(server).post('/v1/auth/signup').send({ name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' }));
-    otherCookie = cookiesOf(await request(server).post('/v1/auth/signup').send({ name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' }));
-    await request(server).post('/v1/auth/signup').send({ name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
+    ownerCookie = cookiesOf(await signupSession(app, { name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' }));
+    otherCookie = cookiesOf(await signupSession(app, { name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' }));
+    await signupSession(app, { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-9' });
     await prisma.user.update({ where: { email: 'admin@example.com' }, data: { role: 'ADMIN' } });
     adminCookie = cookiesOf(await request(server).post('/v1/auth/login').send({ email: 'admin@example.com', password: 'correct-horse-9' }));
     const owner = await prisma.user.findUniqueOrThrow({ where: { email: 'ana@example.com' } });
@@ -201,7 +201,7 @@ describe('T55 PDF do certificado', () => {
     const NAME = 'José Ωmega Иван 山田 😀';
 
     beforeAll(async () => {
-      unicodeCookie = cookiesOf(await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: NAME, email: 'unicode@example.com', password: 'correct-horse-9' }));
+      unicodeCookie = cookiesOf(await signupSession(app, { name: NAME, email: 'unicode@example.com', password: 'correct-horse-9' }));
       const user = await prisma.user.findUniqueOrThrow({ where: { email: 'unicode@example.com' } });
       const { attempt } = await seedDefense(prisma, user.id, { attempt: { status: 'APPROVED', defenseScore: 86, finalScore: 83 } });
       await app.get(IssueService).issue({ attemptId: attempt.id });

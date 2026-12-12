@@ -13,6 +13,7 @@ function cookieValue(cookies: string[], name: string): string | undefined {
   const line = cookies.find((c) => c.startsWith(`${name}=`));
   return line?.split(';')[0]?.split('=')[1];
 }
+import { signupSession } from './support/helpers';
 
 describe('auth session (login, refresh, logout)', () => {
   let app: INestApplication;
@@ -36,9 +37,7 @@ describe('auth session (login, refresh, logout)', () => {
     // requisição, então usamos onApplicationShutdown() (público), que limpa
     // os dois sem encerrar a aplicação.
     app.get(getStorageToken()).onApplicationShutdown();
-    await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
   });
 
   afterAll(async () => {

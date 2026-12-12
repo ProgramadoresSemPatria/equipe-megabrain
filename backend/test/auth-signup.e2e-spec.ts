@@ -3,7 +3,6 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { HashingService } from '../src/auth/hashing.service';
-import { SignupService } from '../src/auth/signup.service';
 import { createApp } from '../src/create-app';
 
 describe('auth signup', () => {
@@ -31,14 +30,24 @@ describe('auth signup', () => {
     return request(app.getHttpServer()).post('/v1/auth/signup').send(body);
   }
 
-  it('AUTH-01 cria a conta e autentica (201, Me e cookies de sessão)', async () => {
+  it('AUTH-01 cria a conta sem abrir sessão (201, sem corpo e sem cookies)', async () => {
     const res = await signup({ name: 'Ana', email: 'ana@example.com', password: '12345678' });
 
     expect(res.status).toBe(201);
-    expect(res.body.user).toMatchObject({ name: 'Ana', email: 'ana@example.com', role: 'USER' });
-    const cookies = res.headers['set-cookie'] as unknown as string[];
-    expect(cookies.some((c) => c.startsWith('access_token='))).toBe(true);
-    expect(cookies.some((c) => c.startsWith('refresh_token='))).toBe(true);
+    expect(res.body).toEqual({});
+    expect(res.headers['set-cookie']).toBeUndefined();
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: 'ana@example.com' } });
+    expect(user).toMatchObject({ name: 'Ana', role: 'USER' });
+    expect(await prisma.refreshToken.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('AUTH-01 depois do cadastro o login com as mesmas credenciais abre a sessão', async () => {
+    await signup({ name: 'Ana', email: 'ana@example.com', password: '12345678' });
+
+    const login = await request(app.getHttpServer()).post('/v1/auth/login').send({ email: 'ana@example.com', password: '12345678' });
+
+    expect(login.status).toBe(200);
+    expect(login.body.user).toMatchObject({ name: 'Ana', email: 'ana@example.com', role: 'USER' });
   });
 
   it('AUTH-02 recusa e-mail já cadastrado com 409 EMAIL_TAKEN', async () => {
@@ -109,17 +118,5 @@ describe('auth signup', () => {
     const user = await prisma.user.findUniqueOrThrow({ where: { email: 'hash@example.com' } });
     expect(user.passwordHash).toMatch(/^\$argon2id\$/);
     expect(user.passwordHash).not.toContain('12345678');
-  });
-
-  it('AUTH-01 uma falha ao emitir a sessão não deixa o usuário persistido', async () => {
-    const failingSession = { issueSession: () => Promise.reject(new Error('falha simulada ao emitir sessão')) };
-    const signupService = new SignupService(prisma as never, new HashingService(), failingSession as never);
-
-    await expect(
-      signupService.signup({ name: 'Ana', email: 'rollback@example.com', password: '12345678' }),
-    ).rejects.toThrow('falha simulada ao emitir sessão');
-
-    const user = await prisma.user.findUnique({ where: { email: 'rollback@example.com' } });
-    expect(user).toBeNull();
   });
 });

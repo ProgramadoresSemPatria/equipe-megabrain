@@ -66,10 +66,10 @@ const IMPLEMENTED_OPERATIONS: Array<{ method: 'get' | 'post'; path: string; stat
   { method: 'post', path: '/v1/admin/attempts/{id}/resume', status: '200' },
 ];
 
-// As três que devolvem o shape `Me` no corpo (signup, login, /me); refresh e
-// logout são 204 sem corpo, health já tem seu próprio teste de schema.
+// As duas que devolvem o shape `Me` no corpo (login, /me); signup é 201 sem corpo e
+// sem cookies, refresh e logout são 204 sem corpo, health já tem seu próprio teste de schema.
 const ME_SHAPED_OPERATIONS = IMPLEMENTED_OPERATIONS.filter(
-  (op) => op.path === '/v1/auth/signup' || op.path === '/v1/auth/login' || op.path === '/v1/me',
+  (op) => op.path === '/v1/auth/login' || op.path === '/v1/me',
 );
 
 // O Nest gera OpenAPI 3.0 (`enum`); o contrato oficial é 3.1 e usa `const`

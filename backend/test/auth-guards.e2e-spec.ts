@@ -11,6 +11,7 @@ function fakeContext(user: { sub: string; role: 'USER' | 'ADMIN' } | undefined):
     switchToHttp: () => ({ getRequest: () => ({ user }) }),
   } as unknown as ExecutionContext;
 }
+import { signupSession } from './support/helpers';
 
 describe('auth guards', () => {
   let app: INestApplication;
@@ -47,9 +48,7 @@ describe('auth guards', () => {
   });
 
   it('AUTH-07 GET /v1/me com sessão válida devolve o usuário', async () => {
-    const signup = await request(app.getHttpServer())
-      .post('/v1/auth/signup')
-      .send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     const cookies = signup.headers['set-cookie'] as unknown as string[];
     const accessToken = cookies.find((c) => c.startsWith('access_token='))!.split(';')[0]!.split('=')[1];
 
@@ -60,7 +59,7 @@ describe('auth guards', () => {
   });
 
   async function signupAndLogin(email: string, name = 'Pessoa') {
-    const res = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name, email, password: 'correct-horse-9' });
+    const res = await signupSession(app, { name, email, password: 'correct-horse-9' });
     const cookie = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     return { cookie, user };

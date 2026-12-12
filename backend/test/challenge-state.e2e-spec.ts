@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
 import { loadChallengeContent } from '../src/review/challenge-content';
 import { encryptedGhToken } from './support/github-mocks';
-import { resetDb } from './support/helpers';
+import { resetDb, signupSession } from './support/helpers';
 
 const BASE = 'c'.repeat(40);
 const SHA = '1'.repeat(40);
@@ -27,7 +27,7 @@ describe('T42 estado do desafio', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     const userId = signup.body.user.id;
     await prisma.githubAccount.create({ data: { userId, githubId: 1n, login: 'ana', tokenEncrypted: encryptedGhToken() } });

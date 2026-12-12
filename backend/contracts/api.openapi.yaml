@@ -303,7 +303,7 @@ paths:
     post:
       tags: [auth]
       operationId: signup
-      summary: Criar conta e autenticar (AUTH-01..04)
+      summary: Criar conta, sem abrir sessão (AUTH-01..04)
       security: []
       requestBody:
         required: true
@@ -316,17 +316,7 @@ paths:
                 value: { name: Ana Ribeiro, email: ana@example.com, password: 'correct-horse-9' }
       responses:
         '201':
-          description: Conta criada; cookies de sessão definidos
-          headers:
-            Set-Cookie:
-              $ref: '#/components/headers/SetSessionCookies'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Me'
-              examples:
-                cadastro:
-                  $ref: '#/components/examples/me-escolha-trilha-sem-github'
+          description: Conta criada. Não abre sessão e não define cookies; o cliente entra pelo `POST /v1/auth/login` (AUTH-01).
         '400':
           description: Validação falhou. Senha com menos de 8 caracteres devolve sempre `PASSWORD_TOO_SHORT` (AUTH-03), não o `VALIDATION_FAILED` genérico.
           content:

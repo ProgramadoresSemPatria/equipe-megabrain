@@ -3,6 +3,7 @@ import { PrismaClient, type AttemptStatus, type Track } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/create-app';
+import { signupSession } from './support/helpers';
 
 describe('T57 lista de tentativas do admin', () => {
   let app: INestApplication;
@@ -20,7 +21,7 @@ describe('T57 lista de tentativas do admin', () => {
   }
 
   async function sessionOf(email: string, role: 'USER' | 'ADMIN') {
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Conta', email, password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Conta', email, password: 'correct-horse-9' });
     if (role === 'ADMIN') {
       await prisma.user.update({ where: { email }, data: { role: 'ADMIN' } });
       // O papel vai no access token: um login novo emite o token já com ADMIN.

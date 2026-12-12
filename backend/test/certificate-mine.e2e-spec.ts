@@ -6,7 +6,7 @@ import { canonicalize, hashPayload, signPayload } from '../src/certificates/doma
 import { IssueService } from '../src/certificates/issue.service';
 import { SigningKeyService } from '../src/certificates/signing-key.service';
 import { createApp } from '../src/create-app';
-import { FINAL_SHA, resetDb, seedDefense } from './support/helpers';
+import { FINAL_SHA, resetDb, seedDefense, signupSession } from './support/helpers';
 
 const cookiesOf = (res: request.Response) => (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
 
@@ -21,9 +21,8 @@ describe('T83 GET /v1/certificates/mine', () => {
     app = await createApp();
     await app.init();
     await resetDb(prisma);
-    const server = app.getHttpServer();
-    ownerCookie = cookiesOf(await request(server).post('/v1/auth/signup').send({ name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' }));
-    emptyCookie = cookiesOf(await request(server).post('/v1/auth/signup').send({ name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' }));
+    ownerCookie = cookiesOf(await signupSession(app, { name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' }));
+    emptyCookie = cookiesOf(await signupSession(app, { name: 'Bia', email: 'bia@example.com', password: 'correct-horse-9' }));
     const owner = await prisma.user.findUniqueOrThrow({ where: { email: 'ana@example.com' } });
     const { attempt } = await seedDefense(prisma, owner.id, { attempt: { status: 'APPROVED', defenseScore: 86, finalScore: 83 } });
     await app.get(IssueService).issue({ attemptId: attempt.id });

@@ -8,7 +8,7 @@ import { createApp } from '../src/create-app';
 import { GithubService } from '../src/github/github.service';
 import { loadChallengeContent } from '../src/review/challenge-content';
 import { encryptedGhToken, mockEvaluation } from './support/github-mocks';
-import { resetDb, waitFor } from './support/helpers';
+import { resetDb, waitFor, signupSession } from './support/helpers';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -41,7 +41,7 @@ describe('T39 enviar etapa', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
     await prisma.githubAccount.create({ data: { userId, githubId: 1n, login: 'ana', tokenEncrypted: encryptedGhToken() } });

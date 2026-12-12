@@ -1,23 +1,14 @@
-import { Body, Controller, HttpCode, Inject, Post, Res } from '@nestjs/common';
-import { ApiBody, ApiCreatedResponse, ApiResponse } from '@nestjs/swagger';
-import type { Response } from 'express';
-import { APP_CONFIG } from '../config/config.module';
-import type { AppConfig } from '../config/config';
+import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { ApiBody, ApiResponse } from '@nestjs/swagger';
 import { DomainError } from '../common/domain-error';
 import { requestExample, responseExample, officialContract } from '../common/openapi-contract';
 import { problemSchema } from '../common/problem.schema';
-import { buildMe } from './domain/me';
-import { meResponseSchema } from './me.schema';
 import { validateSignup } from './domain/signup-validation';
-import { setSessionCookies } from './session-cookies';
 import { SignupService } from './signup.service';
 
 @Controller('auth')
 export class SignupController {
-  constructor(
-    private readonly signupService: SignupService,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
-  ) {}
+  constructor(private readonly signupService: SignupService) {}
 
   @Post('signup')
   @HttpCode(201)
@@ -25,11 +16,9 @@ export class SignupController {
     schema: officialContract.components.schemas.SignupRequest,
     examples: { cadastro: { summary: 'cadastro', value: requestExample('/v1/auth/signup', 'post', 'cadastro') } },
   })
-  @ApiCreatedResponse({
-    description: 'Conta criada; cookies de sessão definidos',
-    headers: { 'Set-Cookie': officialContract.components.headers.SetSessionCookies },
-    schema: meResponseSchema,
-    examples: { cadastro: { summary: 'cadastro', value: responseExample('/v1/auth/signup', 'post', '201', 'cadastro') } },
+  @ApiResponse({
+    status: 201,
+    description: 'Conta criada. Não abre sessão e não define cookies; o cliente entra pelo login',
   })
   @ApiResponse({
     status: 400,
@@ -56,15 +45,13 @@ export class SignupController {
       },
     },
   })
-  async signup(@Body() body: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
+  async signup(@Body() body: Record<string, unknown>) {
     const validation = validateSignup(body ?? {});
     if (!validation.ok) {
       const title = validation.code === 'PASSWORD_TOO_SHORT' ? 'Senha muito curta' : 'Dados inválidos';
       throw new DomainError(400, validation.code, title, validation.details);
     }
 
-    const { user, accessToken, refreshToken } = await this.signupService.signup(validation.value);
-    setSessionCookies(res, this.config, accessToken, refreshToken);
-    return buildMe({ id: user.id, name: user.name, email: user.email, role: user.role }, new Date());
+    await this.signupService.signup(validation.value);
   }
 }

@@ -9,7 +9,7 @@ import { IssueService } from '../src/certificates/issue.service';
 import { createApp } from '../src/create-app';
 import { JobsService } from '../src/jobs/jobs.service';
 import { RESULTS_FINALIZE_QUEUE } from '../src/jobs/queues';
-import { FINAL_SHA, resetDb, seedDefense, storedEvaluation, turn, waitFor } from './support/helpers';
+import { FINAL_SHA, resetDb, seedDefense, storedEvaluation, turn, waitFor, signupSession } from './support/helpers';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -29,7 +29,7 @@ describe('T54 emissão do certificado', () => {
 
   beforeEach(async () => {
     await resetDb(prisma);
-    const signup = await request(app.getHttpServer()).post('/v1/auth/signup').send({ name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' });
+    const signup = await signupSession(app, { name: 'Ana Ribeiro', email: 'ana@example.com', password: 'correct-horse-9' });
     cookie = (signup.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]).join('; ');
     userId = signup.body.user.id;
   });

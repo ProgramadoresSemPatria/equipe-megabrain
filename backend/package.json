@@ -10,7 +10,7 @@
     "generate:ai": "openapi-typescript ../ai/contracts/ai.openapi.yaml -o src/ai-client/generated/schema.ts",
     "build": "pnpm generate:ai && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
-    "start:dev": "pnpm generate:ai && tsx watch src/main.ts",
+    "start:dev": "pnpm build && trap 'kill 0' EXIT INT TERM; tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --env-file=.env dist/main.js & wait",
     "typecheck": "pnpm generate:ai && tsc --noEmit",
     "lint": "eslint .",
     "content:sync": "tsx src/content/sync.ts",

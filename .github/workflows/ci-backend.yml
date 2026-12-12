@@ -3,15 +3,12 @@ name: CI backend
 on:
   pull_request:
     branches: [develop, main]
-    paths: &paths
+    paths:
       - "backend/**"
       - "ai/contracts/ai.openapi.yaml"
       - "ai/contracts/allowed-paths.cases.json"
       - "package.json"
       - ".github/workflows/ci-backend.yml"
-  push:
-    branches: [main]
-    paths: *paths
 
 permissions:
   contents: read

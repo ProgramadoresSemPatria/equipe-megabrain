@@ -3,12 +3,9 @@ name: CI ai
 on:
   pull_request:
     branches: [develop, main]
-    paths: &paths
+    paths:
       - "ai/**"
       - ".github/workflows/ci-ai.yml"
-  push:
-    branches: [main]
-    paths: *paths
 
 # Cancela a execução anterior do mesmo PR quando chega um push novo.
 concurrency:

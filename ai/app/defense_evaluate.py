@@ -41,6 +41,12 @@ RUBRIC: tuple[tuple[DefenseCriterionId, Literal[15, 20, 25], str], ...] = (
 )
 WEIGHTS = {criterion_id: weight for criterion_id, weight, _ in RUBRIC}
 
+# Justificativa de cada critério quando todas as respostas estão vazias: a nota é zero (#77).
+NO_ANSWERS_JUSTIFICATION: dict[Locale, str] = {
+    "pt": "Sem respostas: nota zero.",
+    "en": "No answers: score zero.",
+}
+
 
 # ------------------------------------------------------------------ contrato
 
@@ -223,16 +229,29 @@ def _build_response(
     if assessed != sorted(answers):
         raise _invalid(model, "é preciso uma avaliação por pergunta enviada")
 
-    criteria = [
-        DefenseCriterion(
-            id=criterion_id,
-            score=max(0, min(weight, by_id[criterion_id].score)),
-            max_score=weight,
-            justification=by_id[criterion_id].justification,
-            quotes=by_id[criterion_id].quotes,
-        )
-        for criterion_id, weight, _ in RUBRIC
-    ]
+    if not has_content:
+        # Sem nenhuma resposta não há o que avaliar: nota zero, diga o modelo o que disser (#77).
+        criteria = [
+            DefenseCriterion(
+                id=criterion_id,
+                score=0,
+                max_score=weight,
+                justification=NO_ANSWERS_JUSTIFICATION[request.locale],
+                quotes=[],
+            )
+            for criterion_id, weight, _ in RUBRIC
+        ]
+    else:
+        criteria = [
+            DefenseCriterion(
+                id=criterion_id,
+                score=max(0, min(weight, by_id[criterion_id].score)),
+                max_score=weight,
+                justification=by_id[criterion_id].justification,
+                quotes=by_id[criterion_id].quotes,
+            )
+            for criterion_id, weight, _ in RUBRIC
+        ]
     return DefenseEvaluateResponse(
         criteria=criteria,
         score=sum(criterion.score for criterion in criteria),

@@ -107,6 +107,64 @@ async def test_def_04_pergunta_vazia_e_saida_invalida() -> None:
     assert error.value.code == "LLM_INVALID_OUTPUT"
 
 
+# ------------------------------------------------- DEF-12: sem repetir pergunta (#95)
+
+ASKED = "Por que você escolheu chunks de 400 tokens com sobreposição de 50?"
+PREVIOUS = "Como o retriever trata uma pergunta sem nenhum trecho acima do limiar?"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        ASKED,
+        "  POR QUE você escolheu chunks de 400 tokens\ncom   sobreposição de 50?  ",
+        "por que VOCÊ escolheu chunks de 400 tokens com sobreposição de 50 ?",
+        PREVIOUS,
+        "como o retriever trata uma pergunta\tsem nenhum trecho acima do LIMIAR?",
+    ],
+    ids=[
+        "igual-a-desta-defesa",
+        "desta-defesa-com-espacos-e-maiusculas",
+        "desta-defesa-com-espaco-antes-da-interrogacao",
+        "igual-a-da-defesa-anterior",
+        "da-defesa-anterior-com-espacos-e-maiusculas",
+    ],
+)
+async def test_def_12_pergunta_ja_feita_e_saida_invalida(question: str) -> None:
+    request = question_request(previousQuestions=[PREVIOUS])
+
+    with pytest.raises(LLMUpstreamError) as error:
+        await generate_question(fake(model_output(question=question)), request, model=MODEL)
+
+    assert error.value.code == "LLM_INVALID_OUTPUT"
+    assert error.value.usage == USAGE  # a chamada recusada foi paga (#98)
+
+
+async def test_def_12_pergunta_nova_sobre_o_mesmo_trecho_de_uma_anterior_e_aceita() -> None:
+    anchor = {k: v for k, v in RESPONSE_EXAMPLE["anchor"].items() if k != "snippet"}
+    asked_same_anchor = RESPONSE_EXAMPLE["question"]
+    other_angle = "Que teste você escreveria para provar que o limiar de 0,72 está bem calibrado?"
+    history = [*REQUEST_EXAMPLE["history"], {"question": asked_same_anchor, "answer": "Ajusto."}]
+    request = question_request(history=history, previousQuestions=[PREVIOUS], index=4)
+
+    response = await generate_question(
+        fake(model_output(question=other_angle, anchor=anchor)), request, model=MODEL
+    )
+
+    assert response.question == other_angle
+    assert response.anchor.start_line == anchor["startLine"]
+
+
+async def test_def_12_pergunta_que_so_contem_uma_anterior_nao_e_repeticao() -> None:
+    longer = ASKED + " E o que mudaria com documentos curtos?"
+
+    response = await generate_question(
+        fake(model_output(question=longer)), question_request(), model=MODEL
+    )
+
+    assert response.question == longer
+
+
 async def test_def_04_o_historico_entra_no_pedido_em_ordem_com_pergunta_e_resposta() -> None:
     llm = fake()
 
@@ -288,6 +346,17 @@ def test_def_04_saida_invalida_do_modelo_vira_502_com_codigo(client: TestClient)
     assert response.status_code == 502
     assert response.json()["code"] == "LLM_INVALID_OUTPUT"
     assert response.json()["usage"] == usage_json(USAGE)  # a chamada recusada foi paga (#98)
+
+
+def test_def_12_pergunta_repetida_vira_502_com_o_consumo(client: TestClient) -> None:
+    repeated = REQUEST_EXAMPLE["history"][0]["question"].upper()
+    use_llm(fake(model_output(question=repeated)))
+
+    response = client.post("/v1/defense/question", json=REQUEST_EXAMPLE)
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "LLM_INVALID_OUTPUT"
+    assert response.json()["usage"] == usage_json(USAGE)
 
 
 def test_def_04_413_para_corpo_acima_de_2_mb_no_formato_do_contrato(client: TestClient) -> None:

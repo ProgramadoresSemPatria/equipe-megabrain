@@ -2073,7 +2073,7 @@ T88 → T89
 
 **Done when**:
 
-- [ ] As três imagens constroem e sobem localmente
+- [x] As três imagens constroem e sobem localmente
 
 **Tests**: none
 **Gate**: build

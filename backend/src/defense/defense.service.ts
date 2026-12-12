@@ -48,9 +48,10 @@ export interface QuestionJobData extends AttemptJob {
 
 /**
  * O envio do job seguinte pode falhar depois do commit (rede, deploy). Os envios e a releitura do estado usam a mesma chave:
- * enquanto o job existe a releitura não duplica; se o envio se perdeu, ela reenfileira (a janela cobre o timeout da IA).
+ * enquanto o job existe a releitura não duplica; se o envio se perdeu, ela reenfileira. A janela cobre a cadeia de retries da IA
+ * (1 + 3 tentativas de até 120 s mais o backoff de 2/8/32 s), para a releitura não pagar a IA duas vezes.
  */
-const REDRIVE_WINDOW_SECONDS = 180;
+const REDRIVE_WINDOW_SECONDS = 600;
 const once = (key: string): SendOptions => ({ singletonKey: key, singletonSeconds: REDRIVE_WINDOW_SECONDS });
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 const turnsOf = (session: DefenseSession) => session.turns as unknown as StoredTurn[];

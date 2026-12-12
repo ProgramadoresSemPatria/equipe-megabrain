@@ -1,5 +1,7 @@
 """Cliente do Claude (T44): implementa `LLMClient` sobre o SDK `anthropic`."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -15,7 +17,8 @@ class LLMUpstreamError(Exception):
     """Falha da chamada ao Claude que o backend trata como erro 502, com retry na fila.
 
     `code` e `details` seguem o `Problem` do contrato (LLM_REFUSAL, LLM_MAX_TOKENS,
-    LLM_INVALID_OUTPUT, LLM_UNAVAILABLE).
+    LLM_INVALID_OUTPUT, LLM_UNAVAILABLE). `usage` é o consumo de uma resposta paga do Claude, que
+    o backend soma no teto antes do retry (#98); `None` quando não há consumo conhecido.
     """
 
     def __init__(
@@ -25,11 +28,24 @@ class LLMUpstreamError(Exception):
         code: str = "LLM_INVALID_OUTPUT",
         details: dict[str, Any] | None = None,
         status_code: int = 502,
+        usage: LLMUsage | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.details = details
         self.status_code = status_code
+        self.usage = usage
+
+
+@contextmanager
+def known_usage(usage: LLMUsage) -> Iterator[None]:
+    """Anexa o consumo de uma chamada já paga às recusas da saída feitas depois dela (#98)."""
+    try:
+        yield
+    except LLMUpstreamError as error:
+        if error.usage is None:
+            error.usage = usage
+        raise
 
 
 @dataclass(frozen=True)
@@ -131,20 +147,23 @@ class ClaudeLLM:
         except (APIStatusError, APIConnectionError) as error:
             raise _unavailable(error) from error
 
-        if response.stop_reason != "end_turn":
-            raise _stop_error(response.stop_reason, request.model)
+        # A resposta já foi paga: o consumo é calculado antes de qualquer recusa e vai junto (#98).
+        usage = self._usage(request.model, response)
+        with known_usage(usage):
+            if response.stop_reason != "end_turn":
+                raise _stop_error(response.stop_reason, request.model)
 
-        text = next((block.text for block in response.content if block.type == "text"), "")
-        try:
-            output = output_type.model_validate_json(text)
-        except ValidationError as error:
-            raise LLMUpstreamError(
-                f"resposta fora do schema: {error}",
-                code="LLM_INVALID_OUTPUT",
-                details={"model": request.model},
-            ) from error
+            text = next((block.text for block in response.content if block.type == "text"), "")
+            try:
+                output = output_type.model_validate_json(text)
+            except ValidationError as error:
+                raise LLMUpstreamError(
+                    f"resposta fora do schema: {error}",
+                    code="LLM_INVALID_OUTPUT",
+                    details={"model": request.model},
+                ) from error
 
-        return LLMResult(output=output, usage=self._usage(request.model, response))
+        return LLMResult(output=output, usage=usage)
 
     async def count_tokens(self, *, model: str, system: str, content: str) -> int:
         extra: dict[str, Any] = {"system": [{"type": "text", "text": system}]} if system else {}

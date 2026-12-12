@@ -15,6 +15,7 @@ from pydantic import Field
 
 from app.dependencies import get_llm, interview_model
 from app.errors import ERROR_RESPONSES
+from app.llm.claude import known_usage
 from app.llm.client import LLMClient, LLMRequest
 from app.review import InvestigationPoint, _check_range, _file_block, _invalid, _nonce
 from app.schemas import CamelModel, LineRange, Locale, SourceFile, Track, Usage
@@ -182,7 +183,8 @@ async def generate_question(
         cost_usd_micros=result.usage.cost_usd_micros,
         model=result.usage.model,
     )
-    return _build_response(result.output, request.files, usage, model)
+    with known_usage(result.usage):
+        return _build_response(result.output, request.files, usage, model)
 
 
 # ------------------------------------------------------------------------- rota

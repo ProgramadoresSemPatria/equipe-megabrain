@@ -293,7 +293,7 @@ export class DefenseService {
     if (attempt?.status !== 'EVALUATING' || !session) return;
     if (session.finishedAt) {
       // Avaliada e aprovada, mas o `results.finalize` não entrou na fila (o envio falhou ou o processo caiu): o reenvio deste job conserta.
-      if ((session.score ?? 0) >= PASS_MARK) await this.jobs.send(RESULTS_FINALIZE_QUEUE, { attemptId }, once(`${RESULTS_FINALIZE_QUEUE}:${attemptId}`));
+      if ((session.score ?? 0) >= PASS_MARK) await this.sendFinalize(attemptId);
       return;
     }
     const turns = turnsOf(session);
@@ -342,7 +342,16 @@ export class DefenseService {
     });
     if (retry) await scheduleDefenseStart(this.jobs, retry);
     // Sem engolir o erro: o job falha, o reenvio manual (2/8/32 s) cai no ramo acima e, esgotado, a tentativa pausa com alerta.
-    else if (evaluation.score >= PASS_MARK) await this.jobs.send(RESULTS_FINALIZE_QUEUE, { attemptId }, once(`${RESULTS_FINALIZE_QUEUE}:${attemptId}`));
+    else if (evaluation.score >= PASS_MARK) await this.sendFinalize(attemptId);
+  }
+
+  /** Envio do `results.finalize` a partir do job de avaliação: a falha sobe com o próprio alerta (não é a IA que caiu). */
+  private async sendFinalize(attemptId: string) {
+    try {
+      await this.jobs.send(RESULTS_FINALIZE_QUEUE, { attemptId }, once(`${RESULTS_FINALIZE_QUEUE}:${attemptId}`));
+    } catch (error) {
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { alertKind: 'RESULTS_JOB_FAILED' });
+    }
   }
 
   /** Defesa aprovada: o resultado final (RES-01..03) decide `APPROVED` ou `FAILED`. */

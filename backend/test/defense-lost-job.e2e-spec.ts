@@ -101,6 +101,22 @@ describe('#126 a defesa não perde o job seguinte', () => {
     expect(await jobsOf(RESULTS_FINALIZE_QUEUE)).toBe(1);
   });
 
+  it('RES-01 o results.finalize que nunca entra na fila pausa a tentativa com alerta RESULTS_JOB_FAILED, não AI_UNAVAILABLE', async () => {
+    const session = await lastQuestionOpen();
+    await prisma.attempt.update({ where: { id: attemptId }, data: { status: 'EVALUATING' } });
+    await prisma.defenseSession.update({ where: { id: session.id }, data: { turns: [turn(1, 'answered'), turn(2, 'answered')], currentIndex: 2, answerDeadlineAt: null } });
+    nockAi().post('/v1/defense/evaluate').reply(200, evaluateResponse());
+    failSend(RESULTS_FINALIZE_QUEUE, 99);
+
+    await app.get(JobsService).send(DEFENSE_EVALUATE_QUEUE, { attemptId, sessionId: session.id });
+
+    await waitFor(async () => ((await attemptNow()).status === 'PAUSED' ? true : null));
+    const alerts = await prisma.adminAlert.findMany({ where: { attemptId } });
+    expect(alerts.map((a) => a.kind)).toEqual(['RESULTS_JOB_FAILED']);
+    // A nota ficou gravada e a IA foi chamada uma vez só: os retries caem no ramo "já avaliada".
+    expect(await attemptNow()).toMatchObject({ defenseScore: 86 });
+  });
+
   it('DEF-08 ler a defesa com a nota aprovada e sem job de resultado enfileira o results.finalize', async () => {
     const session = await lastQuestionOpen();
     await prisma.attempt.update({ where: { id: attemptId }, data: { status: 'EVALUATING' } });

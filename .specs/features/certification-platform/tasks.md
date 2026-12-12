@@ -1023,7 +1023,7 @@ T88 → T89
 **Done when**:
 
 - [x] e2e: um teste por requisito, incluindo falha na criação do webhook sem prazo iniciado
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1044,7 +1044,7 @@ T88 → T89
 **Done when**:
 
 - [x] e2e: HMAC inválido → 401; push dentro e fora do prazo; force-push não muda etapa já concluída
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1065,7 +1065,7 @@ T88 → T89
 **Done when**:
 
 - [x] e2e: um teste por requisito; nenhuma escrita no repositório depois do commit de configuração
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1107,7 +1107,7 @@ T88 → T89
 **Done when**:
 
 - [x] e2e: finalizar e prazo vencido fixam o último SHA no prazo; commit com 81% das linhas gera o sinal e com 80% não
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full
@@ -1428,8 +1428,8 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: um teste por requisito; payload adulterado → assinatura inválida
-- [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
+- [x] e2e: um teste por requisito; payload adulterado → assinatura inválida
+- [x] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e
 **Gate**: full

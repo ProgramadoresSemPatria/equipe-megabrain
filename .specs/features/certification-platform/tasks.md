@@ -2133,7 +2133,7 @@ T88 → T89
 
 **Done when**:
 
-- [ ] e2e: admin do seed acessa rotas de admin
+- [x] e2e: admin do seed acessa rotas de admin
 - [ ] Gate passa: `pnpm --dir backend exec vitest run --project unit && pnpm --dir backend exec vitest run --project e2e`
 
 **Tests**: e2e

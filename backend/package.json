@@ -14,6 +14,7 @@
     "typecheck": "pnpm generate:ai && tsc --noEmit",
     "lint": "eslint .",
     "content:sync": "tsx src/content/sync.ts",
+    "seed": "tsx prisma/seed.ts",
     "test": "pnpm generate:ai && vitest run --project unit && vitest run --project e2e"
   },
   "dependencies": {
